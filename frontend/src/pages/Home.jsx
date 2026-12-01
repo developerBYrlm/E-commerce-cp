@@ -38,7 +38,6 @@ import { calculateLocationScore } from "../utils/proximity";
 import Hero3DIsland from "../components/3d/Hero3DIsland";
 import DiscountDealsShowcase from "../components/DiscountDealsShowcase";
 import ServiceDealsShowcase from "../components/ServiceDealsShowcase";
-import SpatialNeighborhoodRadar from "../components/3d/SpatialNeighborhoodRadar";
 import Card3DTilt from "../components/3d/Card3DTilt";
 import Background3DParticles from "../components/3d/Background3DParticles";
 import AdsClipsShowcase from "../components/AdsClipsShowcase";
@@ -958,11 +957,6 @@ export default function Home() {
           emptyMessage="No listings match that category or district filter on the map."
         />
       </section>
-
-      {/* NEW: 3D SPATIAL NEIGHBORHOOD RADAR */}
-      < section className="relative z-10 mx-auto max-w-7xl px-5 py-12 sm:py-16 lg:px-8" >
-        <SpatialNeighborhoodRadar />
-      </section >
 
       {/* NEIGHBORS' FAVORITES (SHOPS) */}
       < section className="relative z-10 mx-auto max-w-7xl px-5 py-16 sm:py-20 lg:px-8" >
