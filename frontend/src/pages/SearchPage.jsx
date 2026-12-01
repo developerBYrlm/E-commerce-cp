@@ -2,6 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { BadgeCheck, Clock, MapPin, Search, Star, Store, X, SlidersHorizontal } from "lucide-react";
 import SearchBar from "../components/SearchBar";
 import ShopCard from "../components/ShopCard";
+import MapView from "../components/MapView";
 import { useCollection } from "../hooks/useApi";
 import { CardSkeleton } from "../components/Loader";
 import ProductImageSlider from "../components/ProductImageSlider";
@@ -13,7 +14,7 @@ import {
   getDistrictsByDivision,
   getSubDistrictsByDistrict,
 } from "../../../shared/bangladeshAdministrativeData.js";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { VerifiedBadge, isVerified } from "../utils/verification";
 
 export default function SearchPage() {
@@ -59,6 +60,23 @@ export default function SearchPage() {
 
   const results = query.data?.results || {};
   const total = Object.values(query.data?.counts || {}).reduce((sum, count) => sum + count, 0);
+
+  const viewMode = ["map", "split"].includes(params.get("view")) ? params.get("view") : "cards";
+  const paramLat = Number(params.get("lat"));
+  const paramLng = Number(params.get("lng"));
+  const userCoordinates =
+    params.get("lat") && params.get("lng") && Number.isFinite(paramLat) && Number.isFinite(paramLng)
+      ? { lat: paramLat, lng: paramLng }
+      : null;
+
+  const mapItems = useMemo(
+    () => [
+      ...(results.shops || []).map((item) => ({ ...item, _mapKind: "shop" })),
+      ...(results.products || []).map((item) => ({ ...item, _mapKind: "product" })),
+      ...(results.services || []).map((item) => ({ ...item, _mapKind: "service" })),
+    ],
+    [results.shops, results.products, results.services]
+  );
 
   const updateParam = (updates) => {
     const next = new URLSearchParams(params);
@@ -389,8 +407,8 @@ export default function SearchPage() {
         )}
       </div>
 
-      {/* Result Count */}
-      <div className="mt-8 flex items-center justify-between">
+      {/* Result Count & View Mode Switcher */}
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm font-semibold text-forest">
           {query.isLoading
             ? "Looking around…"
@@ -401,7 +419,42 @@ export default function SearchPage() {
                 : "nearby"
             }`}
         </p>
+
+        <div className="join rounded-full border border-slate-200 bg-white p-0.5 shadow-2xs">
+          {[
+            { id: "cards", label: "Cards" },
+            { id: "split", label: "Split" },
+            { id: "map", label: "Map View" },
+          ].map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              onClick={() => updateParam({ view: mode.id === "cards" ? "" : mode.id })}
+              className={`btn btn-xs sm:btn-sm join-item rounded-full border-0 px-3 text-xs font-bold transition ${
+                viewMode === mode.id
+                  ? "bg-forest text-white shadow-2xs"
+                  : "bg-transparent text-forest hover:bg-slate-100"
+              }`}
+            >
+              {mode.id !== "cards" && <MapPin size={13} />}
+              <span>{mode.label}</span>
+            </button>
+          ))}
+        </div>
       </div>
+
+      {!query.isLoading && !query.isError && (viewMode === "map" || viewMode === "split") && (
+        <div className="mt-5">
+          <MapView
+            items={mapItems}
+            title="Unified Search Map"
+            subtitle="All matching shops, products, and services color-coded by category type"
+            heightClass={viewMode === "map" ? "h-[540px]" : "h-[410px]"}
+            userCoordinates={userCoordinates}
+            emptyMessage="No matching shops, products, or services have resolvable map locations."
+          />
+        </div>
+      )}
 
       {query.isLoading ? (
         <div className="mt-5 grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
@@ -413,7 +466,7 @@ export default function SearchPage() {
         <div className="mt-5 rounded-2xl bg-red-50 p-5 text-sm text-red-700">
           {query.error.message}
         </div>
-      ) : (
+      ) : viewMode === "map" ? null : (
         <>
           {!!results.shops?.length && (
             <section className="mt-8">

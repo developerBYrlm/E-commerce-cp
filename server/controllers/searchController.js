@@ -138,10 +138,10 @@ export const search = asyncHandler(async (req, res) => {
       ? Shop.find(shopFilter).populate("category categories", "name").populate("owner", "name avatar isVerified subscriptionPlan").sort({ rating: -1 }).limit(50)
       : [],
     types.includes("product")
-      ? Product.find(productFilter).populate({ path: "shop", select: "name slug logo verified ownerName category district subDistrict area", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("category", "name").sort({ createdAt: -1 }).limit(60)
+      ? Product.find(productFilter).populate({ path: "shop", select: "name slug logo coverImage verified ownerName category district subDistrict area extendedAddress location shopType", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("category", "name").sort({ createdAt: -1 }).limit(60)
       : [],
     types.includes("service")
-      ? Service.find(serviceFilter).populate({ path: "shop", select: "name slug logo verified ownerName category district subDistrict area", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("category", "name").sort({ rating: -1 }).limit(60)
+      ? Service.find(serviceFilter).populate({ path: "shop", select: "name slug logo coverImage verified ownerName category district subDistrict area extendedAddress location shopType", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("category", "name").sort({ rating: -1 }).limit(60)
       : [],
   ]);
 

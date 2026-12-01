@@ -1687,6 +1687,7 @@ function ShopEditForm({ shop, onDone }) {
     area: shop.area || "",
     address: shop.address?.street || "",
     extendedAddress: shop.extendedAddress || "",
+    location: shop.location,
   });
   const [selectedCategories, setSelectedCategories] = useState(
     (shop.categories || [shop.category].filter(Boolean)).map((item) => String(item._id || item))
@@ -3505,6 +3506,7 @@ function ProfileSettings({ user, updateProfile }) {
     area: user.area || "",
     address: user.address || "",
     extendedAddress: user.extendedAddress || "",
+    location: user.location,
   });
   const [selectedCategories, setSelectedCategories] = useState((user.shopCategories || []).map(String));
   async function save(event) {

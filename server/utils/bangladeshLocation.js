@@ -38,6 +38,26 @@ export function getLocationFields(body) {
     .map((key) => [key, body[key]]);
 }
 
+export function normalizeGeoPoint(locationInput) {
+  if (!locationInput || typeof locationInput !== "object") return null;
+  let lng;
+  let lat;
+  if (Array.isArray(locationInput.coordinates) && locationInput.coordinates.length === 2) {
+    lng = Number(locationInput.coordinates[0]);
+    lat = Number(locationInput.coordinates[1]);
+  } else if (locationInput.lng !== undefined && locationInput.lat !== undefined) {
+    lng = Number(locationInput.lng);
+    lat = Number(locationInput.lat);
+  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return null;
+  }
+  return {
+    type: "Point",
+    coordinates: [Number(lng.toFixed(6)), Number(lat.toFixed(6))],
+  };
+}
+
 export {
   getAllDistricts,
   getSubDistrictsByDistrict,

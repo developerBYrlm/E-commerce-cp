@@ -41,6 +41,8 @@ import SpatialNeighborhoodRadar from "../components/3d/SpatialNeighborhoodRadar"
 import Card3DTilt from "../components/3d/Card3DTilt";
 import Background3DParticles from "../components/3d/Background3DParticles";
 import AdsClipsShowcase from "../components/AdsClipsShowcase";
+import MapView from "../components/MapView";
+import { BANGLADESH_DISTRICTS } from "../../../shared/bangladeshAdministrativeData.js";
 import { VerifiedBadge, isVerified } from "../utils/verification";
 
 class ClipsErrorBoundary extends Component {
@@ -198,7 +200,7 @@ const CATEGORIES_DATA = [
   },
 ];
 
-function SectionHeading({ eyebrow, title, note, link, action = "Explore all" }) {
+function SectionHeading({ eyebrow, title, note, link, mapLink, action = "Explore all" }) {
   return (
     <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
       <div>
@@ -209,14 +211,27 @@ function SectionHeading({ eyebrow, title, note, link, action = "Explore all" }) 
         <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-forest sm:text-4xl">{title}</h2>
         {note && <p className="mt-2 text-sm text-slate-500">{note}</p>}
       </div>
-      {link && (
-        <Link
-          to={link}
-          className="inline-flex items-center gap-2 text-sm font-bold text-forest transition hover:text-emerald-700"
-        >
-          {action}
-          <ArrowRight size={16} />
-        </Link>
+      {(link || mapLink) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {mapLink && (
+            <Link
+              to={mapLink}
+              className="inline-flex items-center gap-1.5 rounded-full border border-forest/15 bg-white px-3.5 py-1.5 text-xs font-bold text-forest shadow-2xs transition hover:bg-forest hover:text-white"
+            >
+              <MapPin size={13} className="text-emerald-700" />
+              <span>Map View</span>
+            </Link>
+          )}
+          {link && (
+            <Link
+              to={link}
+              className="inline-flex items-center gap-2 text-sm font-bold text-forest transition hover:text-emerald-700"
+            >
+              {action}
+              <ArrowRight size={16} />
+            </Link>
+          )}
+        </div>
       )}
     </div>
   );
@@ -234,7 +249,10 @@ export default function Home() {
   // Dedicated catalog collections for the 6 Category Interactive 3D Drawer
   const [activeCategory, setActiveCategory] = useState(null);
   const [categoryFilterType, setCategoryFilterType] = useState("all"); // "all" | "shop" | "product" | "service"
+  const [categoryViewMode, setCategoryViewMode] = useState("grid"); // "grid" | "map"
   const [selectedKeywordFilter, setSelectedKeywordFilter] = useState(null);
+  const [liveMapType, setLiveMapType] = useState("all"); // "all" | "shop" | "product" | "service" | "post"
+  const [liveMapDistrict, setLiveMapDistrict] = useState("");
 
   const catalogShopsQuery = useCollection("/shops", { limit: 50 });
   const catalogProductsQuery = useCollection("/products", { limit: 50 });
@@ -243,6 +261,26 @@ export default function Home() {
   const allCatalogShops = catalogShopsQuery.data?.items || [];
   const allCatalogProducts = catalogProductsQuery.data?.items || [];
   const allCatalogServices = catalogServicesQuery.data?.items || [];
+  const allCatalogPosts = postsQuery.data?.items || [];
+
+  const liveMapItems = useMemo(() => {
+    const tagged = [
+      ...allCatalogShops.map((s) => ({ ...s, _mapKind: "shop" })),
+      ...allCatalogProducts.map((p) => ({ ...p, _mapKind: "product" })),
+      ...allCatalogServices.map((s) => ({ ...s, _mapKind: "service" })),
+      ...allCatalogPosts.map((post) => ({ ...post, _mapKind: "post" })),
+    ];
+    return tagged.filter((item) => {
+      if (liveMapType !== "all" && item._mapKind !== liveMapType) return false;
+      if (liveMapDistrict) {
+        const shopObj = item.shop && typeof item.shop === "object" ? item.shop : item;
+        if (String(shopObj.district || "").toLowerCase() !== liveMapDistrict.toLowerCase()) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [allCatalogShops, allCatalogProducts, allCatalogServices, allCatalogPosts, liveMapType, liveMapDistrict]);
 
   const matchingShops = useMemo(() => {
     if (!activeCategory) return [];
@@ -378,10 +416,13 @@ export default function Home() {
 
             {/* Quick feature checklist */}
             <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs text-slate-500">
-              <span className="flex items-center gap-1.5 font-semibold text-emerald-800">
-                <MapPin size={14} className="text-emerald-700" />
-                3D Spatial Map
-              </span>
+              <a
+                href="#live-neighborhood-map"
+                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100/80 px-3 py-1 font-bold text-emerald-900 transition hover:bg-forest hover:text-white"
+              >
+                <MapPin size={13} />
+                <span>Live Neighborhood Map</span>
+              </a>
               <span className="font-semibold text-slate-600">✦ 360° Product Viewer</span>
               <span className="font-semibold text-slate-600">✦ Verified Local Sellers</span>
             </div>
@@ -623,39 +664,71 @@ export default function Home() {
                   </div>
                 </div>
 
-                {/* Sub-Filter Tabs (All / Products / Services / Shops) */}
-                <div className="flex items-center gap-1.5 border-b border-slate-100 pb-3 mb-4 overflow-x-auto">
-                  {[
-                    { id: "all", label: "All Items", count: matchingProducts.length + matchingServices.length + matchingShops.length },
-                    { id: "product", label: "Products", count: matchingProducts.length },
-                    { id: "service", label: "Services", count: matchingServices.length },
-                    { id: "shop", label: "Shops", count: matchingShops.length },
-                  ].map((tab) => {
-                    const isTabActive = categoryFilterType === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setCategoryFilterType(tab.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${isTabActive
-                          ? "bg-forest text-white shadow-xs"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-forest"
-                          }`}
-                      >
-                        <span>{tab.label}</span>
-                        <span
-                          className={`rounded-full px-1.5 py-0.2 text-[10px] ${isTabActive ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
+                {/* Sub-Filter Tabs (All / Products / Services / Shops) + Grid/Map Toggle */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-4">
+                  <div className="flex items-center gap-1.5 overflow-x-auto">
+                    {[
+                      { id: "all", label: "All Items", count: matchingProducts.length + matchingServices.length + matchingShops.length },
+                      { id: "product", label: "Products", count: matchingProducts.length },
+                      { id: "service", label: "Services", count: matchingServices.length },
+                      { id: "shop", label: "Shops", count: matchingShops.length },
+                    ].map((tab) => {
+                      const isTabActive = categoryFilterType === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setCategoryFilterType(tab.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${isTabActive
+                            ? "bg-forest text-white shadow-xs"
+                            : "text-slate-600 hover:bg-slate-100 hover:text-forest"
                             }`}
                         >
-                          {tab.count}
-                        </span>
-                      </button>
-                    );
-                  })}
+                          <span>{tab.label}</span>
+                          <span
+                            className={`rounded-full px-1.5 py-0.2 text-[10px] ${isTabActive ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
+                              }`}
+                          >
+                            {tab.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {displayItems.length > 0 && (
+                    <div className="join rounded-full border border-slate-200 bg-white p-0.5 shadow-2xs">
+                      {[
+                        { id: "grid", label: "Cards" },
+                        { id: "map", label: "Map View" },
+                      ].map((mode) => (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => setCategoryViewMode(mode.id)}
+                          className={`btn btn-xs join-item rounded-full border-0 px-3 text-xs font-bold transition ${
+                            categoryViewMode === mode.id
+                              ? "bg-forest text-white"
+                              : "bg-transparent text-forest hover:bg-slate-100"
+                          }`}
+                        >
+                          {mode.id === "map" && <MapPin size={12} />}
+                          <span>{mode.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                {/* Mini Cards Grid */}
-                {displayItems.length === 0 ? (
+                {/* Mini Cards Grid or Map View */}
+                {categoryViewMode === "map" && displayItems.length > 0 ? (
+                  <MapView
+                    items={displayItems.map((item) => ({ ...item, _mapKind: item._kind }))}
+                    title={`${activeCategory.title} — Map View`}
+                    subtitle="Filtered products, services, and shops in this category"
+                    heightClass="h-[420px]"
+                  />
+                ) : displayItems.length === 0 ? (
                   <div className="my-4 rounded-2xl border border-dashed border-slate-200 bg-white/60 p-8 text-center">
                     <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-cream text-2xl">
                       {activeCategory.icon}
@@ -794,6 +867,7 @@ export default function Home() {
             title="Exclusive Local Product Discounts"
             note="Handpicked products on discount directly from neighborhood shop owners. Ads rotate automatically!"
             link="/products"
+            mapLink="/products?onSale=true&view=map"
             action="View All Products"
           />
           <DiscountDealsShowcase />
@@ -806,10 +880,73 @@ export default function Home() {
             title="Exclusive Local Service Discounts"
             note="Verified service discounts and special promotional rates from skilled local providers. Ads rotate automatically!"
             link="/services"
+            mapLink="/services?view=map"
             action="View All Services"
           />
           <ServiceDealsShowcase />
         </div>
+      </section>
+
+      {/* LIVE NEIGHBORHOOD MAP EXPLORER (SHOPS, PRODUCTS, SERVICES & STORIES) */}
+      <section id="live-neighborhood-map" className="relative z-10 mx-auto max-w-7xl px-5 py-10 sm:py-14 lg:px-8">
+        <SectionHeading
+          eyebrow="Explore Everything on Map"
+          title="Live Neighborhood Map"
+          note="Browse every registered shop, product, service, and community story pinned across Bangladesh."
+          link="/search?view=map"
+          action="Open Full Map"
+        />
+
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-forest/10 bg-white p-3.5 shadow-2xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: "all", label: `All (${allCatalogShops.length + allCatalogProducts.length + allCatalogServices.length + allCatalogPosts.length})` },
+              { id: "shop", label: `🏪 Shops (${allCatalogShops.length})` },
+              { id: "product", label: `🛍️ Products (${allCatalogProducts.length})` },
+              { id: "service", label: `🛠️ Services (${allCatalogServices.length})` },
+              { id: "post", label: `📣 Stories (${allCatalogPosts.length})` },
+            ].map((itemType) => (
+              <button
+                key={itemType.id}
+                type="button"
+                onClick={() => setLiveMapType(itemType.id)}
+                className={`btn btn-xs sm:btn-sm rounded-full font-bold transition ${
+                  liveMapType === itemType.id
+                    ? "border-0 bg-forest text-white shadow-2xs"
+                    : "border border-slate-200 bg-cream text-forest hover:bg-slate-100"
+                }`}
+              >
+                {itemType.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={liveMapDistrict}
+            onChange={(e) => setLiveMapDistrict(e.target.value)}
+            className="select select-bordered select-sm rounded-full bg-cream text-xs font-semibold text-forest"
+            aria-label="Filter Live Neighborhood Map by District"
+          >
+            <option value="">All 64 Districts</option>
+            {BANGLADESH_DISTRICTS.map((dist) => (
+              <option key={dist} value={dist}>
+                {dist}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <MapView
+          items={liveMapItems}
+          title="All LocalSphere Listings Map"
+          subtitle={
+            liveMapDistrict
+              ? `Showing pinned ${liveMapType === "all" ? "listings" : `${liveMapType}s`} in ${liveMapDistrict}`
+              : "Click any pin to inspect pricing, shop info, or get Google Maps directions"
+          }
+          heightClass="h-[460px]"
+          emptyMessage="No listings match that category or district filter on the map."
+        />
       </section>
 
       {/* NEW: 3D SPATIAL NEIGHBORHOOD RADAR */}
@@ -824,6 +961,7 @@ export default function Home() {
           title="Worth a little detour"
           note="Local places with a lot of heart."
           link="/shops"
+          mapLink="/shops?view=map"
         />
         {
           shopsQuery.isLoading ? (
@@ -861,7 +999,7 @@ export default function Home() {
       {/* MADE AROUND HERE (PRODUCTS) */}
       <section className="relative z-10 bg-[#e9f0e3] dark:bg-[#102018] py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-5 lg:px-8">
-          <SectionHeading eyebrow="Made around here" title="Good finds. Close by." link="/products" />
+          <SectionHeading eyebrow="Made around here" title="Good finds. Close by." link="/products" mapLink="/products?view=map" />
           {productsQuery.isLoading ? (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[1, 2, 3, 4].map((n) => (
@@ -951,6 +1089,7 @@ export default function Home() {
           title="Services from your neighbors"
           note="Book trusted help and talent close to home."
           link="/services"
+          mapLink="/services?view=map"
         />
         {
           servicesQuery.isLoading ? (

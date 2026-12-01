@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { BadgeCheck, CalendarDays, Flag, MapPin, MessageSquare, PackageCheck, ShoppingBag, Star, Store, Users, Wrench } from "lucide-react";
+import { BadgeCheck, CalendarDays, ExternalLink, Flag, MapPin, MessageSquare, Navigation, PackageCheck, ShoppingBag, Star, Store, Users, Wrench } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../api/client";
 import { useCollection } from "../hooks/useApi";
@@ -11,6 +11,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { formatCurrency } from "../utils/currency";
 import { getImageUrl } from "../utils/imageUrl";
 import ProductImageSlider from "../components/ProductImageSlider";
+import MapView from "../components/MapView";
+import { resolveEntityCoordinates } from "../../../shared/bangladeshCoordinates.js";
 import { VerifiedBadge, isVerified } from "../utils/verification";
 
 export default function DetailPage({ kind }) {
@@ -193,6 +195,34 @@ function ShopDetail({ shop, user, followShop }) {
             {[shop.extendedAddress, shop.area, shop.subDistrict, shop.district].filter(Boolean).join(", ") || [shop.address?.street, shop.address?.city, shop.address?.region].filter(Boolean).join(", ") || "Ask us for our location"}
           </p>
           {shop.phone && <p className="mt-3 text-sm text-slate-600">{shop.phone}</p>}
+
+          {(() => {
+            const coords = resolveEntityCoordinates(shop, { withJitter: false });
+            return (
+              <div className="mt-4 space-y-2">
+                <MapView
+                  items={[shop]}
+                  defaultKind="shop"
+                  singleItem
+                  compact
+                  showControls={false}
+                  heightClass="h-44"
+                />
+                {coords && (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-xs w-full rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <Navigation size={12} />
+                    <span>Open Directions in Google Maps</span>
+                    <ExternalLink size={11} />
+                  </a>
+                )}
+              </div>
+            );
+          })()}
           <p className="mt-5 flex items-center gap-2 text-sm text-forest">
             <Star size={15} className="fill-amber-400 text-amber-400" />
             {Number(shop.rating || 0).toFixed(1)} · {shop.reviewCount || 0} reviews
@@ -473,7 +503,52 @@ function ItemDetail({ item, kind, user, toggleWishlist, followService }) {
               </button>
             )}
           </div>
-          {item.shop?._id && <div className="mt-10 border-t border-slate-200 pt-6"><p className="flex items-center gap-2 text-sm font-bold text-forest"><PackageCheck size={16} /> From a neighborhood business</p><p className="mt-2 flex items-center gap-2 text-sm text-slate-500"><MapPin size={15} />Visit in person or browse online</p></div>}
+          {item.shop?._id && (
+            <div className="mt-10 border-t border-slate-200 pt-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="flex items-center gap-2 text-sm font-bold text-forest">
+                    <PackageCheck size={16} /> From a neighborhood business
+                  </p>
+                  <p className="mt-1 flex items-center gap-2 text-sm text-slate-500">
+                    <MapPin size={15} />
+                    {[item.shop.extendedAddress, item.shop.area, item.shop.subDistrict, item.shop.district]
+                      .filter(Boolean)
+                      .join(", ") || "Visit in person or browse online"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to={`/shops/${item.shop.slug || item.shop._id}`}
+                    className="btn btn-xs rounded-full border border-forest/20 bg-cream text-forest hover:bg-forest hover:text-white"
+                  >
+                    <Store size={12} /> Visit Shop
+                  </Link>
+                  {(() => {
+                    const shopCoords = resolveEntityCoordinates(item, { withJitter: false });
+                    return shopCoords ? (
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${shopCoords.lat},${shopCoords.lng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-xs rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                      >
+                        <Navigation size={12} /> Directions <ExternalLink size={11} />
+                      </a>
+                    ) : null;
+                  })()}
+                </div>
+              </div>
+              <MapView
+                items={[item]}
+                defaultKind={kind}
+                singleItem
+                compact
+                title={`${item.shop.name || "Shop"} Location Map`}
+                heightClass="h-52"
+              />
+            </div>
+          )}
           {item.shop?._id && <div className="mt-8"><ReviewPanel shopId={item.shop._id} target={{ [kind === "products" ? "product" : "service"]: item._id }} user={user} /></div>}
         </div>
       </div>

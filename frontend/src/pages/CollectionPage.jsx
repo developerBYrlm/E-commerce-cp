@@ -38,11 +38,13 @@ const config = {
 
 export default function CollectionPage({ kind }) {
   const [params, setParams] = useSearchParams();
-  const [showMap, setShowMap] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [shuffleTick, setShuffleTick] = useState(0);
   const { user } = useAuth();
   const current = config[kind] || config.shops;
+
+  const viewMode = ["map", "split"].includes(params.get("view")) ? params.get("view") : "grid";
+  const showMap = viewMode === "map" || viewMode === "split";
 
   // Read all filter params from URL
   const q = params.get("q") || "";
@@ -178,13 +180,27 @@ export default function CollectionPage({ kind }) {
               <Shuffle size={14} /> Refresh
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setShowMap(!showMap)}
-            className={`btn btn-sm rounded-full ${showMap ? "bg-forest text-white" : "border-slate-200 bg-white text-forest"}`}
-          >
-            <MapPin size={15} /> {showMap ? "Hide map" : "Map view"}
-          </button>
+          <div className="join rounded-full border border-slate-200 bg-white p-0.5 shadow-2xs">
+            {[
+              { id: "grid", label: "Grid" },
+              { id: "split", label: "Split" },
+              { id: "map", label: "Map View" },
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => updateParam({ view: mode.id === "grid" ? "" : mode.id })}
+                className={`btn btn-xs sm:btn-sm join-item rounded-full border-0 px-3 text-xs font-bold transition ${
+                  viewMode === mode.id
+                    ? "bg-forest text-white shadow-2xs"
+                    : "bg-transparent text-forest hover:bg-slate-100"
+                }`}
+              >
+                {mode.id !== "grid" && <MapPin size={13} />}
+                <span>{mode.label}</span>
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             onClick={() => setShowFilters(!showFilters)}
@@ -405,9 +421,24 @@ export default function CollectionPage({ kind }) {
         </div>
       )}
 
-      {showMap && <div className="mb-7"><MapView items={displayItems} /></div>}
+      {showMap && (
+        <div className="mb-7">
+          <MapView
+            items={displayItems}
+            defaultKind={kind}
+            title={`${kind.charAt(0).toUpperCase() + kind.slice(1)} Location Map`}
+            subtitle={
+              activeDistrict
+                ? `Pinned ${kind} in ${[activeSubDistrict, activeDistrict].filter(Boolean).join(", ")}`
+                : `Showing live map pins for all matching ${kind}`
+            }
+            heightClass={viewMode === "map" ? "h-[540px]" : "h-[400px]"}
+            emptyMessage={`No ${kind} with location data match the current filters.`}
+          />
+        </div>
+      )}
 
-      {query.isError ? (
+      {viewMode !== "map" && (query.isError ? (
         <div className="rounded-2xl bg-red-50 p-6 text-sm text-red-700">{query.error.message}</div>
       ) : query.isLoading ? (
         <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
@@ -449,7 +480,7 @@ export default function CollectionPage({ kind }) {
             </Link>
           </div>
         </div>
-      )}
+      ))}
     </div>
   );
 }

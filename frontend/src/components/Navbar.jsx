@@ -55,7 +55,7 @@ export default function Navbar() {
       </nav>
       <div className="hidden items-center gap-3 sm:flex">
         <button className="btn btn-ghost btn-circle btn-sm" onClick={() => setDark(!dark)} aria-label={`Switch to ${dark ? "light" : "dark"} mode`}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
-        <button className="btn btn-ghost btn-sm gap-2 rounded-full text-slate-600" onClick={() => navigate("/shops")}><MapPin size={16} /> Nearby</button>
+        <button className="btn btn-ghost btn-sm gap-2 rounded-full text-slate-600" onClick={() => navigate("/shops?view=map")} title="Explore Nearby Shops on Map"><MapPin size={16} /> Nearby Map</button>
         <Link to="/cart" className="btn btn-ghost btn-circle btn-sm relative" aria-label={`Shopping cart, ${itemCount} items`}><ShoppingBag size={18} />{itemCount > 0 && <span className="badge badge-sm absolute -right-1 -top-1 border-0 bg-lime text-forest">{itemCount}</span>}</Link>
         {user ? <div className="dropdown dropdown-end">
           <button tabIndex={0} className="btn btn-sm h-10 gap-2 rounded-full bg-white px-2.5 normal-case text-forest shadow-sm">

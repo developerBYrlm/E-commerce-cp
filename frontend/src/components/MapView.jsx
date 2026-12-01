@@ -1,18 +1,515 @@
-import { MapContainer, Marker, Popup, TileLayer } from "react-leaflet";
+import { useEffect, useMemo, useState } from "react";
+import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
+import { Link } from "react-router-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
+import {
+  Compass,
+  ExternalLink,
+  Layers,
+  LocateFixed,
+  MapPin,
+  Maximize2,
+  Navigation,
+  Package,
+  Sparkles,
+  Star,
+  Store,
+  Wrench,
+} from "lucide-react";
+import toast from "react-hot-toast";
+import {
+  BANGLADESH_CENTER,
+  computeDistanceKm,
+  resolveEntityCoordinates,
+} from "../../../shared/bangladeshCoordinates.js";
+import { useAuth } from "../contexts/AuthContext";
+import { formatCurrency } from "../utils/currency";
+import { getImageUrl } from "../utils/imageUrl";
+import { VerifiedBadge, isVerified } from "../utils/verification";
 
 L.Icon.Default.mergeOptions({ iconUrl: markerIcon, iconRetinaUrl: markerIcon2x, shadowUrl: markerShadow });
 
-export default function MapView({ items = [] }) {
-  const points = items.filter((item) => item.location?.coordinates?.length === 2 && (item.location.coordinates[0] || item.location.coordinates[1]));
-  if (!points.length) return <div className="grid h-80 place-items-center rounded-3xl bg-slate-100 text-sm text-slate-500">Location pins appear when businesses share their coordinates.</div>;
-  const first = points[0].location.coordinates;
-  return <MapContainer center={[first[1], first[0]]} zoom={12} scrollWheelZoom={false} className="h-80 w-full rounded-3xl">
-    <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-    {points.map((item) => <Marker key={item._id} position={[item.location.coordinates[1], item.location.coordinates[0]]}><Popup>{item.name}</Popup></Marker>)}
-  </MapContainer>;
+const KIND_STYLES = {
+  shop: {
+    label: "Shop",
+    color: "#059669",
+    badgeBg: "bg-emerald-700 text-white",
+    pillBg: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    emoji: "🏪",
+  },
+  product: {
+    label: "Product",
+    color: "#d97706",
+    badgeBg: "bg-amber-600 text-white",
+    pillBg: "bg-amber-50 text-amber-900 border-amber-200",
+    emoji: "🛍️",
+  },
+  service: {
+    label: "Service",
+    color: "#0284c7",
+    badgeBg: "bg-sky-600 text-white",
+    pillBg: "bg-sky-50 text-sky-800 border-sky-200",
+    emoji: "🛠️",
+  },
+  post: {
+    label: "Story / Offer",
+    color: "#7c3aed",
+    badgeBg: "bg-violet-600 text-white",
+    pillBg: "bg-violet-50 text-violet-800 border-violet-200",
+    emoji: "📣",
+  },
+};
+
+const iconCache = new Map();
+
+function getKindMarkerIcon(kind, isExact) {
+  const key = `${kind}:${isExact ? "1" : "0"}`;
+  if (iconCache.has(key)) return iconCache.get(key);
+
+  const meta = KIND_STYLES[kind] || KIND_STYLES.shop;
+  const ring = isExact ? "2px solid #d2f36b" : "2px solid #ffffff";
+  const icon = L.divIcon({
+    className: "localsphere-map-pin",
+    html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9999px;background:${meta.color};border:${ring};box-shadow:0 6px 14px rgba(15,23,42,0.32);font-size:15px;line-height:1;">${meta.emoji}<span style="position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid ${meta.color};"></span></div>`,
+    iconSize: [34, 40],
+    iconAnchor: [17, 40],
+    popupAnchor: [0, -38],
+  });
+  iconCache.set(key, icon);
+  return icon;
+}
+
+const userLocationIcon = L.divIcon({
+  className: "localsphere-user-pin",
+  html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:9999px;background:#2563eb;border:3px solid #ffffff;box-shadow:0 0 0 6px rgba(37,99,235,0.22);"></div>`,
+  iconSize: [20, 20],
+  iconAnchor: [10, 10],
+  popupAnchor: [0, -12],
+});
+
+function detectKind(item, defaultKind) {
+  if (item._mapKind && KIND_STYLES[item._mapKind]) return item._mapKind;
+  if (defaultKind) {
+    const normalized = String(defaultKind).replace(/s$/, "").toLowerCase();
+    if (KIND_STYLES[normalized]) return normalized;
+  }
+  if (item.body !== undefined && item.shop) return "post";
+  if (item.durationMinutes !== undefined || item.bookingCount !== undefined || item.serviceArea !== undefined) {
+    return "service";
+  }
+  if (item.stock !== undefined || item.condition !== undefined || item.soldCount !== undefined) {
+    return "product";
+  }
+  return "shop";
+}
+
+function getDetailPath(item, kind) {
+  if (kind === "shop") return `/shops/${item.slug || item._id}`;
+  if (kind === "product") return `/products/${item._id}`;
+  if (kind === "service") return `/services/${item._id}`;
+  return item.shop?._id ? `/feed/${item._id}` : "/feed";
+}
+
+function MapViewportController({ points, userPoint, fitTrigger, singleItem }) {
+  const map = useMap();
+  const signature = useMemo(
+    () => points.map((p) => `${p.id}:${p.coords.lat.toFixed(4)},${p.coords.lng.toFixed(4)}`).join("|"),
+    [points]
+  );
+
+  useEffect(() => {
+    if (!points.length) {
+      if (userPoint) map.setView([userPoint.lat, userPoint.lng], 13);
+      return;
+    }
+    if (points.length === 1) {
+      map.setView([points[0].coords.lat, points[0].coords.lng], singleItem ? 15 : 13, { animate: true });
+      return;
+    }
+    const latLngs = points.map((p) => [p.coords.lat, p.coords.lng]);
+    if (userPoint && fitTrigger > 0) latLngs.push([userPoint.lat, userPoint.lng]);
+    const bounds = L.latLngBounds(latLngs);
+    map.fitBounds(bounds, { padding: [46, 46], maxZoom: 15, animate: true });
+  }, [map, signature, fitTrigger, singleItem, points, userPoint]);
+
+  return null;
+}
+
+export default function MapView({
+  items = [],
+  defaultKind = "",
+  title = "Interactive Location Map",
+  subtitle = "",
+  heightClass = "h-[430px]",
+  singleItem = false,
+  compact = false,
+  userCoordinates = null,
+  showControls = true,
+  emptyMessage = "No items match the current location filters.",
+}) {
+  const { user } = useAuth();
+  const [tileMode, setTileMode] = useState("street"); // "street" | "satellite"
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [fitTrigger, setFitTrigger] = useState(0);
+  const [liveGps, setLiveGps] = useState(null);
+  const [locating, setLocating] = useState(false);
+
+  const effectiveUserPoint = useMemo(() => {
+    if (liveGps) return liveGps;
+    if (userCoordinates && Number.isFinite(userCoordinates.lat) && Number.isFinite(userCoordinates.lng)) {
+      return { ...userCoordinates, label: "Selected GPS location" };
+    }
+    if (user) {
+      return resolveEntityCoordinates(user, { withJitter: false });
+    }
+    return null;
+  }, [liveGps, userCoordinates, user]);
+
+  const resolvedPoints = useMemo(() => {
+    return items
+      .map((item) => {
+        const kind = detectKind(item, defaultKind);
+        const coords = resolveEntityCoordinates(item, { withJitter: !singleItem });
+        if (!coords) return null;
+        return {
+          id: `${kind}-${item._id || item.slug || item.name}`,
+          item,
+          kind,
+          coords,
+        };
+      })
+      .filter(Boolean);
+  }, [items, defaultKind, singleItem]);
+
+  const typeCounts = useMemo(() => {
+    const counts = { shop: 0, product: 0, service: 0, post: 0 };
+    for (const pt of resolvedPoints) {
+      counts[pt.kind] = (counts[pt.kind] || 0) + 1;
+    }
+    return counts;
+  }, [resolvedPoints]);
+
+  const activeKinds = useMemo(
+    () => Object.entries(typeCounts).filter(([, count]) => count > 0).map(([k]) => k),
+    [typeCounts]
+  );
+
+  const visiblePoints = useMemo(() => {
+    if (typeFilter === "all" || activeKinds.length <= 1) return resolvedPoints;
+    return resolvedPoints.filter((p) => p.kind === typeFilter);
+  }, [resolvedPoints, typeFilter, activeKinds.length]);
+
+  function handleLocateMe() {
+    if (!navigator.geolocation) {
+      toast.error("Browser geolocation is not supported");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setLiveGps({
+          lat: coords.latitude,
+          lng: coords.longitude,
+          label: "Your current GPS location",
+        });
+        setFitTrigger((n) => n + 1);
+        setLocating(false);
+        toast.success("Map centered near your GPS location");
+      },
+      () => {
+        setLocating(false);
+        toast.error("Unable to get GPS location. Check browser permission.");
+      },
+      { timeout: 8000, maximumAge: 60_000 }
+    );
+  }
+
+  const initialCenter = visiblePoints[0]
+    ? [visiblePoints[0].coords.lat, visiblePoints[0].coords.lng]
+    : effectiveUserPoint
+      ? [effectiveUserPoint.lat, effectiveUserPoint.lng]
+      : BANGLADESH_CENTER;
+
+  if (!resolvedPoints.length) {
+    return (
+      <div className={`grid ${compact ? "h-56" : "h-72"} place-items-center rounded-3xl border border-dashed border-forest/20 bg-white/80 p-6 text-center`}>
+        <div>
+          <MapPin className="mx-auto text-emerald-700" size={28} />
+          <p className="mt-2.5 text-sm font-bold text-forest">{emptyMessage}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Select a broader district or clear filters to explore local pins on the map.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-hidden rounded-3xl border border-forest/15 bg-white shadow-sm">
+      {showControls && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-cream/60 px-4 py-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-forest text-lime">
+                <Compass size={14} />
+              </span>
+              <h3 className="text-sm font-extrabold text-forest">{title}</h3>
+              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                {visiblePoints.length} {visiblePoints.length === 1 ? "pin" : "pins"}
+              </span>
+            </div>
+            {subtitle && <p className="mt-0.5 text-[11px] text-slate-500">{subtitle}</p>}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeKinds.length > 1 && (
+              <div className="mr-1 flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setTypeFilter("all")}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                    typeFilter === "all"
+                      ? "bg-forest text-white"
+                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  All ({resolvedPoints.length})
+                </button>
+                {activeKinds.map((k) => {
+                  const meta = KIND_STYLES[k];
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setTypeFilter(typeFilter === k ? "all" : k)}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                        typeFilter === k
+                          ? "bg-forest text-white"
+                          : `border ${meta.pillBg} hover:opacity-85`
+                      }`}
+                    >
+                      <span>{meta.emoji}</span>
+                      <span>{meta.label} ({typeCounts[k]})</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {!singleItem && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleLocateMe}
+                  disabled={locating}
+                  className="btn btn-xs rounded-full border border-slate-200 bg-white text-forest hover:bg-emerald-50"
+                  title="Center & measure distance from my GPS"
+                >
+                  <LocateFixed size={12} className="text-blue-600" />
+                  <span>{locating ? "Locating..." : "Near Me"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFitTrigger((n) => n + 1)}
+                  className="btn btn-xs rounded-full border border-slate-200 bg-white text-forest hover:bg-slate-50"
+                  title="Fit all map markers in view"
+                >
+                  <Maximize2 size={11} />
+                  <span>Fit All</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setTileMode((prev) => (prev === "street" ? "satellite" : "street"))}
+              className="btn btn-xs rounded-full border border-slate-200 bg-white text-forest hover:bg-slate-50"
+              title="Toggle Street / Satellite View"
+            >
+              <Layers size={12} />
+              <span>{tileMode === "street" ? "Satellite" : "Street Map"}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="relative z-0">
+        <MapContainer
+          center={initialCenter}
+          zoom={singleItem ? 15 : 12}
+          scrollWheelZoom={!compact}
+          className={`${heightClass} w-full`}
+        >
+          {tileMode === "street" ? (
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+          ) : (
+            <TileLayer
+              attribution="Tiles &copy; Esri"
+              url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+            />
+          )}
+
+          <MapViewportController
+            points={visiblePoints}
+            userPoint={effectiveUserPoint}
+            fitTrigger={fitTrigger}
+            singleItem={singleItem}
+          />
+
+          {effectiveUserPoint && (
+            <Marker position={[effectiveUserPoint.lat, effectiveUserPoint.lng]} icon={userLocationIcon}>
+              <Popup>
+                <div className="p-0.5 text-xs font-semibold text-forest">
+                  📍 {effectiveUserPoint.label || "Your Location"}
+                </div>
+              </Popup>
+            </Marker>
+          )}
+
+          {visiblePoints.map(({ id, item, kind, coords }) => {
+            const meta = KIND_STYLES[kind] || KIND_STYLES.shop;
+            const shop = item.shop && typeof item.shop === "object" ? item.shop : item;
+            const detailUrl = getDetailPath(item, kind);
+            const titleText = kind === "post" ? item.shop?.name || "Community Post" : item.name || shop.name;
+            const thumb =
+              kind === "shop"
+                ? item.logo || item.coverImage
+                : kind === "post"
+                  ? item.images?.[0] || shop.logo || shop.coverImage
+                  : item.images?.[0] || shop.logo;
+            const distKm = effectiveUserPoint ? computeDistanceKm(effectiveUserPoint, coords) : null;
+            const effPrice =
+              Number(item.discountPrice) > 0 && Number(item.discountPrice) < Number(item.price || 0)
+                ? Number(item.discountPrice)
+                : Number(item.price || 0);
+            const verified = isVerified(item) || isVerified(shop);
+
+            return (
+              <Marker
+                key={id}
+                position={[coords.lat, coords.lng]}
+                icon={getKindMarkerIcon(kind, coords.isExact)}
+              >
+                <Popup minWidth={235} maxWidth={270}>
+                  <div className="space-y-2 text-slate-800">
+                    <div className="flex items-start gap-2.5">
+                      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 grid place-items-center">
+                        {thumb ? (
+                          <img src={getImageUrl(thumb)} alt={titleText} className="h-full w-full object-cover" />
+                        ) : kind === "shop" ? (
+                          <Store size={18} className="text-emerald-700" />
+                        ) : kind === "service" ? (
+                          <Wrench size={18} className="text-sky-700" />
+                        ) : kind === "post" ? (
+                          <Sparkles size={18} className="text-violet-700" />
+                        ) : (
+                          <Package size={18} className="text-amber-700" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${meta.badgeBg}`}>
+                            {meta.label}
+                          </span>
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                              coords.isExact
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-slate-100 text-slate-600"
+                            }`}
+                          >
+                            {coords.isExact ? "GPS Pin" : "Area Pin"}
+                          </span>
+                        </div>
+                        <p className="mt-1 flex items-center gap-1 text-xs font-extrabold leading-snug text-slate-900">
+                          <span className="truncate">{titleText}</span>
+                          {verified && <VerifiedBadge size={12} />}
+                        </p>
+                        {kind !== "shop" && shop?.name && kind !== "post" && (
+                          <p className="truncate text-[11px] font-medium text-emerald-700">{shop.name}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    {kind === "post" && item.body && (
+                      <p className="line-clamp-2 rounded-lg bg-slate-50 px-2 py-1 text-[11px] text-slate-600">
+                        {item.body}
+                      </p>
+                    )}
+
+                    {(kind === "product" || kind === "service") && (
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-extrabold text-emerald-800">
+                          {item.isNegotiable && (!effPrice || effPrice === 0)
+                            ? "Negotiable"
+                            : formatCurrency(effPrice)}
+                        </span>
+                        {Number(item.discountPrice) > 0 && Number(item.discountPrice) < Number(item.price) && (
+                          <span className="text-[11px] text-slate-400 line-through">
+                            {formatCurrency(item.price)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="space-y-1 border-t border-slate-100 pt-1.5 text-[11px] text-slate-600">
+                      {coords.label && (
+                        <p className="flex items-start gap-1">
+                          <MapPin size={11} className="mt-0.5 shrink-0 text-emerald-700" />
+                          <span>{coords.label}</span>
+                        </p>
+                      )}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                          <Star size={11} className="fill-amber-400 text-amber-400" />
+                          {Number(item.rating ?? shop.rating ?? 0).toFixed(1)}
+                        </span>
+                        {distKm !== null && (
+                          <span className="font-bold text-blue-700">
+                            {distKm < 1 ? `${Math.round(distKm * 1000)} m away` : `${distKm.toFixed(1)} km away`}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <Link
+                        to={detailUrl}
+                        className="flex-1 rounded-lg bg-[#1b3d30] px-2.5 py-1.5 text-center text-[11px] font-bold !text-white hover:bg-[#142e24]"
+                      >
+                        {kind === "shop"
+                          ? "Visit Shop"
+                          : kind === "service"
+                            ? "View Service"
+                            : kind === "post"
+                              ? "Open Feed"
+                              : "View Product"}
+                      </Link>
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[11px] font-bold !text-slate-700 hover:bg-slate-100"
+                        title="Open Google Maps Directions"
+                      >
+                        <Navigation size={11} />
+                        <ExternalLink size={10} />
+                      </a>
+                    </div>
+                  </div>
+                </Popup>
+              </Marker>
+            );
+          })}
+        </MapContainer>
+      </div>
+    </div>
+  );
 }

@@ -3,7 +3,7 @@ import Notification from "../models/Notification.js";
 import Shop from "../models/Shop.js";
 import Category from "../models/Category.js";
 import User from "../models/User.js";
-import { isValidBangladeshLocation } from "../utils/bangladeshLocation.js";
+import { isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 function escapeRegex(value) {
@@ -308,6 +308,7 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
           followers: [],
           products: [],
           services: [],
+          location: normalizeGeoPoint(input.location) || { type: "Point", coordinates: [0, 0] },
           address: { street: input.address || "", city: input.area, region: input.subDistrict, country: "Bangladesh" },
         };
       }
@@ -368,6 +369,11 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
         }
         if (changes.area) changes.address = { ...current.address?.toObject?.(), city: changes.area, region: changes.subDistrict ?? current.subDistrict, country: "Bangladesh" };
         const allowedFields = ["name", "shopType", "categories", "category", "description", "logo", "coverImage", "ownerName", "phone", "phoneSecondary", "email", "district", "subDistrict", "area", "extendedAddress", "address", "location", "openingHours"];
+        if (changes.location !== undefined) {
+          const normalized = normalizeGeoPoint(changes.location);
+          if (!normalized) return res.status(400).json({ message: "Shop coordinates are invalid" });
+          changes.location = normalized;
+        }
         for (const key of Object.keys(changes)) if (!allowedFields.includes(key)) delete changes[key];
         if (typeof changes.address === "string") {
           changes.address = {

@@ -7,17 +7,25 @@ import {
   getSubDistrictsByDistrict,
   getSuggestedAreas,
 } from "../../../shared/bangladeshAdministrativeData.js";
-import { MapPin, Sparkles } from "lucide-react";
+import { MapPin, Navigation, Sparkles } from "lucide-react";
+import LocationPickerMap from "./LocationPickerMap";
 
 export default function LocationFields({
   value = {},
   onChange,
   includeAddress = true,
+  includeMapPicker = true,
   required = true,
   addressRequired = false,
   compact = false,
 }) {
   const [selectedDivisionFilter, setSelectedDivisionFilter] = useState("");
+  const [showMapPicker, setShowMapPicker] = useState(false);
+
+  const hasSavedCoordinates =
+    Array.isArray(value.location?.coordinates) &&
+    value.location.coordinates.length === 2 &&
+    Boolean(value.location.coordinates[0] || value.location.coordinates[1]);
 
   // Determine current division from value or filter
   const currentDivision =
@@ -280,6 +288,44 @@ export default function LocationFields({
                     </label>
                   )}
                 </div>
+
+                {includeMapPicker && (
+                  <div className="pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowMapPicker((prev) => !prev)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                          showMapPicker || hasSavedCoordinates
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                            : "border-slate-200 bg-cream text-forest hover:bg-slate-100"
+                        }`}
+                      >
+                        <Navigation size={13} className="text-emerald-700" />
+                        <span>
+                          {showMapPicker
+                            ? "Hide Map Pin Picker"
+                            : hasSavedCoordinates
+                              ? "Update GPS Map Pin"
+                              : "Pin Exact Location on Map (Optional)"}
+                        </span>
+                      </button>
+                      {hasSavedCoordinates && (
+                        <span className="text-[11px] font-semibold text-emerald-700">
+                          📍 GPS Pinned ({Number(value.location.coordinates[1]).toFixed(4)}, {Number(value.location.coordinates[0]).toFixed(4)})
+                        </span>
+                      )}
+                    </div>
+                    {showMapPicker && (
+                      <div className="mt-2.5">
+                        <LocationPickerMap
+                          value={value}
+                          onSelectCoordinates={(geoPoint) => setField("location", geoPoint)}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               );
 }

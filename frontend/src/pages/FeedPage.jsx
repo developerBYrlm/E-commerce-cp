@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   MapPin,
   Store,
@@ -24,6 +24,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../contexts/AuthContext";
 import { useCollection } from "../hooks/useApi";
 import api from "../api/client";
+import MapView from "../components/MapView";
 import { VerifiedBadge, isVerified } from "../utils/verification";
 import { Loader } from "../components/Loader";
 import { getImageUrl } from "../utils/imageUrl";
@@ -35,6 +36,7 @@ import {
 export default function FeedPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
   // Queries
@@ -44,6 +46,10 @@ export default function FeedPage() {
 
   // Community state
   const [activeTab, setActiveTab] = useState("directory"); // "directory" | "feed"
+  const [directoryViewMode, setDirectoryViewMode] = useState(
+    searchParams.get("view") === "map" ? "map" : "list"
+  ); // "list" | "split" | "map"
+  const [feedViewMode, setFeedViewMode] = useState("list"); // "list" | "map"
   const [selectedDistrict, setSelectedDistrict] = useState(user?.district || "all");
   const [hasPickedDistrict, setHasPickedDistrict] = useState(false);
   const [selectedSubDistrict, setSelectedSubDistrict] = useState("all");
@@ -329,16 +335,39 @@ async function comment(event, postId) {
       </div>
 
       {activeTab === "directory" && (
-        <div className="text-xs text-slate-500 font-medium">
-          Showing <strong className="text-forest">{filteredShops.length}</strong> shops in{" "}
-          <span className="rounded bg-lime/40 px-2 py-0.5 font-bold text-forest">
-            {selectedDistrict === "all" ? "Bangladesh" : selectedDistrict}
-          </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="text-xs text-slate-500 font-medium">
+            Showing <strong className="text-forest">{filteredShops.length}</strong> shops in{" "}
+            <span className="rounded bg-lime/40 px-2 py-0.5 font-bold text-forest">
+              {selectedDistrict === "all" ? "Bangladesh" : selectedDistrict}
+            </span>
+          </div>
+          <div className="join rounded-full border border-slate-200 bg-white p-0.5 shadow-2xs">
+            {[
+              { id: "list", label: "List" },
+              { id: "split", label: "Split" },
+              { id: "map", label: "Map View" },
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => setDirectoryViewMode(mode.id)}
+                className={`btn btn-xs join-item rounded-full border-0 px-3 text-xs font-bold transition ${
+                  directoryViewMode === mode.id
+                    ? "bg-forest text-white"
+                    : "bg-transparent text-forest hover:bg-slate-100"
+                }`}
+              >
+                {mode.id !== "list" && <MapPin size={12} />}
+                <span>{mode.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>
 
-    {/* TAB 1: DISTRICT SHOPS DIRECTORY (LIST FORMAT) */}
+    {/* TAB 1: DISTRICT SHOPS DIRECTORY (LIST / MAP FORMAT) */}
     {activeTab === "directory" && (
       <div className="mt-6 space-y-6">
         {/* Multi-Criteria Filter Bar: Type, Verified, Category, Upazila, Sort & Search */}
@@ -441,8 +470,24 @@ async function comment(event, postId) {
           </div>
         </div>
 
+        {/* Directory Map View (when Map or Split mode active) */}
+        {!shopsQuery.isLoading && (directoryViewMode === "map" || directoryViewMode === "split") && (
+          <MapView
+            items={filteredShops}
+            defaultKind="shop"
+            title={
+              selectedDistrict === "all"
+                ? "All Bangladesh Shops Map"
+                : `${selectedDistrict} District Shops Map`
+            }
+            subtitle="Click any shop marker to view address, rating, and shop products/services"
+            heightClass={directoryViewMode === "map" ? "h-[520px]" : "h-[380px]"}
+            emptyMessage="No shops match the selected district or filters."
+          />
+        )}
+
         {/* Shop List View (list moto) */}
-        {shopsQuery.isLoading ? (
+        {directoryViewMode !== "map" && (shopsQuery.isLoading ? (
           <Loader label="Loading local shops directory…" />
         ) : filteredShops.length > 0 ? (
           <div className="space-y-4">
@@ -607,7 +652,7 @@ async function comment(event, postId) {
               )}
             </div>
           </div>
-        )}
+        ))}
       </div>
     )}
 
@@ -636,19 +681,52 @@ async function comment(event, postId) {
               </button>
             ))}
           </div>
-          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={postSearch}
-              onChange={(e) => setPostSearch(e.target.value)}
-              placeholder="Search posts or shops…"
-              className="input input-sm input-bordered w-full rounded-xl pl-8 bg-cream text-xs text-forest focus:outline-none"
-            />
+          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+            <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={postSearch}
+                onChange={(e) => setPostSearch(e.target.value)}
+                placeholder="Search posts or shops…"
+                className="input input-sm input-bordered w-full rounded-xl pl-8 bg-cream text-xs text-forest focus:outline-none"
+              />
+            </div>
+            <div className="join rounded-full border border-slate-200 bg-white p-0.5 shadow-2xs">
+              {[
+                { id: "list", label: "Stories" },
+                { id: "map", label: "Map View" },
+              ].map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setFeedViewMode(mode.id)}
+                  className={`btn btn-xs join-item rounded-full border-0 px-3 text-xs font-bold transition ${
+                    feedViewMode === mode.id
+                      ? "bg-forest text-white"
+                      : "bg-transparent text-forest hover:bg-slate-100"
+                  }`}
+                >
+                  {mode.id === "map" && <MapPin size={12} />}
+                  <span>{mode.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
-        {postsQuery.isLoading ? (
+        {!postsQuery.isLoading && feedViewMode === "map" && (
+          <MapView
+            items={filteredPosts}
+            defaultKind="post"
+            title="Community Noticeboard & Offers Map"
+            subtitle="See local offers, announcements, and stories pinned at each neighborhood shop"
+            heightClass="h-[520px]"
+            emptyMessage="No community posts with shop locations match the current filter."
+          />
+        )}
+
+        {feedViewMode !== "map" && (postsQuery.isLoading ? (
           <Loader label="Finding the latest local stories…" />
         ) : postsQuery.isError ? (
           <div className="rounded-2xl bg-red-50 p-5 text-red-700">{postsQuery.error.message}</div>
@@ -764,7 +842,7 @@ async function comment(event, postId) {
               Browse {selectedDistrict} Shops Directory
             </button>
           </div>
-        )}
+        ))}
       </div>
     )}
   </div>

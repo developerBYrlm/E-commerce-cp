@@ -15,7 +15,12 @@ export const feed = asyncHandler(async (req, res) => {
   const followed = req.user?.following || [];
   const filter = req.query.following === "true" ? { shop: { $in: followed } } : {};
   const [items, total] = await Promise.all([
-    Post.find(filter).populate("shop", "name slug logo verified").populate("author", "name avatar").sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+    Post.find(filter)
+      .populate("shop", "name slug logo coverImage verified district subDistrict area extendedAddress location shopType rating reviewCount")
+      .populate("author", "name avatar")
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
     Post.countDocuments(filter),
   ]);
   res.json({ items, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });

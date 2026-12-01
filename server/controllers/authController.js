@@ -7,7 +7,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { signToken } from "../utils/token.js";
 import { sendAccountEmail } from "../utils/email.js";
 import Category from "../models/Category.js";
-import { isValidBangladeshLocation } from "../utils/bangladeshLocation.js";
+import { isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
 
 const clientAppUrl = process.env.CLIENT_APP_URL || (process.env.CLIENT_URL || "http://localhost:5173").split(",")[0].trim();
 
@@ -25,6 +25,7 @@ function publicUser(user) {
     isVerified: user.isVerified, subscriptionPlan: user.subscriptionPlan || "starter", following: user.following || [], followingServices: user.followingServices || [], wishlist: user.wishlist || [],
     phone: user.phone || "", district: user.district || "", subDistrict: user.subDistrict || "",
     area: user.area || "", address: user.address || "", extendedAddress: user.extendedAddress || "",
+    location: user.location || { type: "Point", coordinates: [0, 0] },
     shopCategories: user.shopCategories || [],
   };
 }
@@ -63,6 +64,7 @@ export const register = asyncHandler(async (req, res) => {
   }
   if (await User.exists({ email })) return res.status(409).json({ message: "An account with that email already exists" });
   const rawToken = crypto.randomBytes(32).toString("hex");
+  const safeLocation = normalizeGeoPoint(req.body.location) || { type: "Point", coordinates: [0, 0] };
   const user = await User.create({
     name, email, password, role,
     phone: req.body.phone || "",
@@ -71,6 +73,7 @@ export const register = asyncHandler(async (req, res) => {
     area: req.body.area.trim(),
     address: req.body.address || "",
     extendedAddress: req.body.extendedAddress || "",
+    location: safeLocation,
     shopCategories: role === "owner" ? [...new Set(shopCategories)] : [],
     verificationToken: crypto.createHash("sha256").update(rawToken).digest("hex"),
   });

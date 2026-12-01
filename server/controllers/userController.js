@@ -6,12 +6,17 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import crypto from "node:crypto";
 import mongoose from "mongoose";
 import { sendAccountEmail } from "../utils/email.js";
-import { isValidBangladeshLocation } from "../utils/bangladeshLocation.js";
+import { isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
 import Category from "../models/Category.js";
 
 export const updateProfile = asyncHandler(async (req, res) => {
-  const allowed = ["name", "avatar", "location", "phone", "district", "subDistrict", "area", "address", "extendedAddress"];
+  const allowed = ["name", "avatar", "phone", "district", "subDistrict", "area", "address", "extendedAddress"];
   for (const key of allowed) if (req.body[key] !== undefined) req.user[key] = req.body[key];
+  if (req.body.location !== undefined) {
+    const normalized = normalizeGeoPoint(req.body.location);
+    if (!normalized) return res.status(400).json({ message: "Location coordinates are invalid" });
+    req.user.location = normalized;
+  }
   if (req.user.role === "owner" && ["phone", "address"].some((key) => req.body[key] !== undefined && !String(req.body[key]).trim())) {
     return res.status(400).json({ message: "Shop owner profile requires a primary phone and full address" });
   }
@@ -57,6 +62,7 @@ export const updateProfile = asyncHandler(async (req, res) => {
     following: req.user.following || [], followingServices: req.user.followingServices || [], wishlist: req.user.wishlist || [],
     phone: req.user.phone || "", district: req.user.district || "", subDistrict: req.user.subDistrict || "",
     area: req.user.area || "", address: req.user.address || "", extendedAddress: req.user.extendedAddress || "",
+    location: req.user.location || { type: "Point", coordinates: [0, 0] },
     shopCategories: req.user.shopCategories || [],
   } });
 });
