@@ -506,7 +506,11 @@ export default function Home() {
             transition={{ duration: 0.7, delay: 0.15 }}
             className="relative z-10 mx-auto w-full max-w-[680px] lg:max-w-none"
           >
-            <Hero3DIsland />
+            <Hero3DIsland
+              shops={allCatalogShops}
+              products={allCatalogProducts}
+              services={allCatalogServices}
+            />
           </motion.div>
         </div>
       </section>

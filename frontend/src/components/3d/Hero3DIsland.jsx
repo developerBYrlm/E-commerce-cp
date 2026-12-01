@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -8,156 +8,346 @@ import {
   Moon,
   Sunset,
   RotateCw,
-  Navigation,
   ArrowRight,
   X,
   Compass,
+  ShoppingBag,
+  Store,
+  Package,
+  Wrench,
+  Sparkles,
+  ExternalLink,
 } from "lucide-react";
+import toast from "react-hot-toast";
+import { useAuth } from "../../contexts/AuthContext";
+import { useCart } from "../../contexts/CartContext";
+import { useCollection } from "../../hooks/useApi";
+import { formatCurrency } from "../../utils/currency";
+import { getImageUrl } from "../../utils/imageUrl";
+import { VerifiedBadge, isVerified } from "../../utils/verification";
 
-// Detailed Landmark definitions with rich metadata & deep routes
+// Shop & Landmark definitions mapped cleanly to website categories & 3D diorama positions
 const LANDMARKS = [
   {
     id: "home",
     name: "My Home",
-    fullName: "My Home — Smart Connected Villa",
-    category: "Residence",
-    rating: "Sweet Home",
-    distance: "Center Point",
-    status: "Safe · High-Speed Fiber",
+    fullName: "My Home — Connected Neighborhood Center",
+    category: "Featured Nearby",
+    rating: "Center Point",
+    distance: "Neighborhood Core",
+    status: "Live Community Hub",
     badgeColor: "#1e293b",
     pinBg: "#ffffff",
     pinText: "#0f172a",
     icon: "🏠",
-    position: [0, 4.2, 0],
+    position: [0, 4.3, 0],
+    buildingCenter: [0, 0],
+    ringRadius: 4.5,
     link: "/shops",
-    desc: "Cozy neighborhood bungalow with hipped terracotta roof, white chimney, picket perimeter wall, manicured lawn, and flower garden at the heart of the community.",
+    desc: "Cozy residential heart surrounded by local shops, services, and instant deliveries.",
   },
   {
-    id: "hospital",
-    name: "Hospital",
-    fullName: "Central Medical Complex & Emergency",
-    category: "Healthcare",
-    rating: "4.9 ★ (340)",
-    distance: "120m away",
-    status: "24/7 Trauma Care Active",
-    badgeColor: "#ef4444",
+    id: "auto-service",
+    name: "Auto Mobile Services",
+    fullName: "Auto Mobile Services — Car & Bike Garage",
+    category: "Automobile & Bike",
+    rating: "4.9 ★",
+    distance: "North Avenue",
+    status: "Hydraulic Bays Active",
+    badgeColor: "#dc2626",
     pinBg: "#fef2f2",
     pinText: "#991b1b",
-    icon: "🏥",
-    position: [-12.2, 4.8, 6.5],
-    link: "/services?q=Healthcare",
-    desc: "Two-story medical complex with emergency bay, red cross emblems, rooftop ventilation, specialist doctors, and dedicated ambulance on duty.",
+    icon: "🚗",
+    position: [-1.0, 5.7, -13.4],
+    buildingCenter: [-1.0, -13.4],
+    ringRadius: 5.8,
+    link: "/services?q=Car",
+    desc: "Car servicing, bike maintenance, oil change, battery check, and detailing garage.",
   },
   {
     id: "pharmacy",
     name: "Pharmacy",
-    fullName: "LocalCare 24/7 Wellness Pharmacy",
-    category: "Medicine",
-    rating: "4.8 ★ (210)",
-    distance: "180m away",
-    status: "Open Now · Full Inventory",
+    fullName: "24/7 Wellness & Medicine Pharmacy",
+    category: "Pharmacy & Health",
+    rating: "4.8 ★",
+    distance: "West North Plaza",
+    status: "Open 24/7 · Rx Stocked",
     badgeColor: "#10b981",
     pinBg: "#ecfdf5",
     pinText: "#065f46",
     icon: "💊",
-    position: [-12.2, 4.2, -6.5],
-    link: "/products?q=Medicine",
-    desc: "Full-line modern pharmacy with mint-green facade, rooftop 3D green cross, stocked shelves with prescription medicines, baby care, and diabetic supplies.",
+    position: [-13.4, 4.5, -6.2],
+    buildingCenter: [-13.4, -6.2],
+    ringRadius: 3.8,
+    link: "/products?q=Pharmacy",
+    desc: "Prescription medicines, first-aid kits, healthcare tablets, and wellness essentials.",
   },
   {
-    id: "auto-service",
-    name: "Auto & Bike Service",
-    fullName: "Apex Auto & Motorcycle MegaCare",
-    category: "Repair Services",
-    rating: "4.9 ★ (420)",
-    distance: "290m away",
-    status: "3 Master Mechanics on Duty",
-    badgeColor: "#f59e0b",
-    pinBg: "#fffbeb",
-    pinText: "#92400e",
-    icon: "🔧",
-    position: [0, 5.5, -13.6],
-    link: "/services?q=Repair+Services",
-    desc: "Spacious automotive care center with high red marquee banner, hydraulic car lift bay, motorcycle diagnostics station, oil drums, and tire balancing.",
-  },
-  {
-    id: "grocery",
-    name: "Grocery Shop",
-    fullName: "Green Valley Organic Market & Bazaar",
-    category: "Grocery & Food",
-    rating: "4.9 ★ (510)",
-    distance: "150m away",
-    status: "Farm-Fresh Stock Just In",
-    badgeColor: "#16a34a",
-    pinBg: "#f0fdf4",
-    pinText: "#14532d",
-    icon: "🥬",
-    position: [12.6, 4.5, -6.0],
-    link: "/products?q=Grocery",
-    desc: "Vibrant neighborhood market with tiered striped canopies, wooden produce crates filled with fresh apples, oranges, bananas, and organic greens.",
-  },
-  {
-    id: "repair-shop",
-    name: "Repair Shop",
-    fullName: "TechFix Electronics & Appliance Lab",
-    category: "Repair Services",
-    rating: "4.8 ★ (180)",
-    distance: "190m away",
-    status: "Same-Day Fix Active",
-    badgeColor: "#8b5cf6",
-    pinBg: "#f5f3ff",
-    pinText: "#5b21b6",
-    icon: "🛠️",
-    position: [12.6, 4.0, -1.2],
-    link: "/services?q=Repair",
-    desc: "Quick diagnostics and repair for mobile screens, laptops, TV motherboards, refrigerator compressors, microwave ovens, and electrical appliances.",
-  },
-  {
-    id: "laundry",
-    name: "Laundry",
-    fullName: "SmartSparks Express Laundromat",
-    category: "Laundry",
-    rating: "4.7 ★ (135)",
-    distance: "110m away",
-    status: "Washers Spinning Now",
+    id: "services",
+    name: "Services",
+    fullName: "Tech, Electrical & Home Services Hub",
+    category: "Repair & Tech Services",
+    rating: "4.9 ★",
+    distance: "West South Plaza",
+    status: "Same-Day Experts",
     badgeColor: "#0284c7",
     pinBg: "#f0f9ff",
     pinText: "#075985",
-    icon: "🧺",
-    position: [12.4, 3.8, 4.2],
-    link: "/services?q=Laundry",
-    desc: "Modern light-blue laundromat featuring glass storefront, stainless commercial washing machines, steam press, and adjacent street tea kiosk.",
+    icon: "🛠️",
+    position: [-13.4, 4.8, 5.8],
+    buildingCenter: [-13.4, 5.8],
+    ringRadius: 3.9,
+    link: "/services",
+    desc: "Electricians, AC & fridge repair, TV/laptop repair, plumbing, and WiFi setup pros.",
+  },
+  {
+    id: "home-items",
+    name: "Home Items",
+    fullName: "Home Items & Smart Appliances Mart",
+    category: "Home Appliances",
+    rating: "4.9 ★",
+    distance: "East North Plaza",
+    status: "In Stock · Fast Delivery",
+    badgeColor: "#0d9488",
+    pinBg: "#f0fdfa",
+    pinText: "#115e59",
+    icon: "🏡",
+    position: [13.4, 4.6, -6.2],
+    buildingCenter: [13.4, -6.2],
+    ringRadius: 4.1,
+    link: "/products?q=Home",
+    desc: "Refrigerators, Smart TVs, air conditioners, kitchen cookers, and household essentials.",
+  },
+  {
+    id: "dress",
+    name: "Dress",
+    fullName: "Dress Boutique & Fashion Studio",
+    category: "Dress & Clothing",
+    rating: "4.8 ★",
+    distance: "East South Plaza",
+    status: "New Arrivals Live",
+    badgeColor: "#db2777",
+    pinBg: "#fdf2f8",
+    pinText: "#831843",
+    icon: "👗",
+    position: [13.4, 4.6, 4.8],
+    buildingCenter: [13.4, 4.8],
+    ringRadius: 3.8,
+    link: "/products?q=dress",
+    desc: "Curated women's, men's, and kids' dresses, boutiques, apparel, and seasonal fashion.",
   },
   {
     id: "restaurant",
     name: "Restaurant",
-    fullName: "The Terrace Cafe, Grill & Bistro",
-    category: "Restaurant",
-    rating: "5.0 ★ (680)",
-    distance: "80m away",
-    status: "Open · Chef's Special Available",
+    fullName: "Neighborhood Bistro, Grill & Cafe",
+    category: "Restaurant & Food",
+    rating: "5.0 ★",
+    distance: "South-East Corner",
+    status: "Hot Kitchen Open",
     badgeColor: "#ea580c",
     pinBg: "#fff7ed",
     pinText: "#9a3412",
-    icon: "☕",
-    position: [12.2, 4.2, 11.8],
+    icon: "🍽️",
+    position: [12.2, 4.5, 12.8],
+    buildingCenter: [12.2, 12.8],
+    ringRadius: 3.9,
     link: "/products?q=Food",
-    desc: "Charming terracotta bistro with green-striped sunshade, outdoor dining patio with round tables, umbrellas, stone fountain, and seated guests dining.",
+    desc: "Freshly baked pizza, burgers, grilled specialties, snacks, and outdoor cafe seating.",
+  },
+  {
+    id: "furniture",
+    name: "Furniture",
+    fullName: "Timber & Living Furniture Gallery",
+    category: "Furniture & Decor",
+    rating: "4.9 ★",
+    distance: "South Center Plaza",
+    status: "Showroom Open",
+    badgeColor: "#b45309",
+    pinBg: "#fffbeb",
+    pinText: "#78350f",
+    icon: "🛋️",
+    position: [2.2, 4.6, 13.4],
+    buildingCenter: [2.2, 13.4],
+    ringRadius: 4.1,
+    link: "/products?q=Furniture",
+    desc: "Solid-wood beds, dining tables, living sofas, desks, and custom furniture crafting.",
+  },
+  {
+    id: "others",
+    name: "Others",
+    fullName: "Mobiles, Books, Pets & Variety Mart",
+    category: "Others & Specialties",
+    rating: "4.8 ★",
+    distance: "South-West Plaza",
+    status: "Multi-Category Store",
+    badgeColor: "#7c3aed",
+    pinBg: "#f5f3ff",
+    pinText: "#4c1d95",
+    icon: "🛍️",
+    position: [-7.0, 4.5, 13.4],
+    buildingCenter: [-7.0, 13.4],
+    ringRadius: 3.8,
+    link: "/products",
+    desc: "Smartphones, laptops, books & stationery, pet care & birds, gifts, and properties.",
   },
 ];
+
+const LANDMARK_BY_ID = Object.fromEntries(LANDMARKS.map((l) => [l.id, l]));
+
+function extractSearchText(item) {
+  return [
+    item.name,
+    item.description,
+    item.category?.name,
+    ...(item.categories || []).map((c) => (typeof c === "string" ? c : c?.name)),
+    ...(item.keywords || []),
+    item.shop?.name,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+function classifyItemToShopId(item, itemKind) {
+  const primaryCat = (item.category?.name || "").toLowerCase();
+  const titleText = `${item.name || ""} ${primaryCat} ${item.shop?.name || ""}`.toLowerCase();
+
+  // 1. Auto Mobile Services (checked early for car/bike services & automotive category)
+  if (
+    primaryCat.includes("automotive") ||
+    /\b(auto|car|bike|motorcycle|vehicle|tire|automotive|oil change|detailing)\b/.test(titleText)
+  ) {
+    return "auto-service";
+  }
+
+  // 2. Furniture Services or Furniture Category
+  if (
+    primaryCat === "furniture" ||
+    (itemKind === "service" && titleText.includes("furniture"))
+  ) {
+    return "furniture";
+  }
+
+  // 3. Repair / General Services
+  if (
+    itemKind === "service" ||
+    primaryCat.includes("repair") ||
+    primaryCat.includes("broadband")
+  ) {
+    return "services";
+  }
+
+  // 4. Pharmacy
+  if (
+    primaryCat.includes("pharmacy") ||
+    /\b(pharmacy|medicine|medical|tablet|capsule|syrup|maxpro|medi life)\b/.test(titleText)
+  ) {
+    return "pharmacy";
+  }
+
+  // 5. Dress & Clothing
+  if (
+    primaryCat === "clothing" ||
+    primaryCat === "fashion" ||
+    /\b(dress|clothing|fashion|apparel|shirt|pant|saree|panjabi|boutique|garment)\b/.test(titleText)
+  ) {
+    return "dress";
+  }
+
+  // 6. Restaurant & Food
+  if (
+    ["food & drink", "restaurant", "cafe"].includes(primaryCat) ||
+    /\b(restaurant|pizza|burger|kebab|grill|sandwich|nachos|biryani|bismillah|bistro)\b/.test(titleText)
+  ) {
+    return "restaurant";
+  }
+
+  // 7. Home Items (Home Appliances, Grocery, Daily Essentials)
+  if (
+    ["home appliances", "grocery", "super shop"].includes(primaryCat) ||
+    /\b(home appliances|fridge|refrigerator|smart tv|cooker|kitchen|grocery|walton|minister|\btv\b|\bac\b)\b/.test(
+      titleText
+    )
+  ) {
+    return "home-items";
+  }
+
+  // 8. Furniture name fallback
+  if (/\b(furniture|bed|table|chair|sofa|desk|wardrobe|cabinet|almirah)\b/.test(titleText)) {
+    return "furniture";
+  }
+
+  // 9. Explicit Other specialties (Mobile Shop, Computer Shop, Books, Pet Care, Real Estate, Others)
+  const othersCats = [
+    "others",
+    "mobile shop",
+    "computer shop",
+    "book shop",
+    "books",
+    "books & stationery",
+    "bookstore",
+    "stationery",
+    "pet care",
+    "real estate",
+    "art",
+    "education",
+    "hotel & resort",
+  ];
+  if (othersCats.includes(primaryCat)) {
+    return "others";
+  }
+
+  // 10. Full keyword fallback only when primary category/title wasn't decisive
+  const fullText = extractSearchText(item);
+  if (/\b(medicine|pharmacy)\b/.test(fullText)) return "pharmacy";
+  if (/\b(dress|fashion|clothing)\b/.test(fullText)) return "dress";
+  if (/\b(restaurant|pizza|burger|cafe)\b/.test(fullText)) return "restaurant";
+  if (/\b(furniture|sofa|bed|table)\b/.test(fullText)) return "furniture";
+  if (/\b(appliance|fridge|grocery)\b/.test(fullText)) return "home-items";
+  return "others";
+}
+
+function classifyShopPrimaryId(shop) {
+  const shopName = (shop.name || "").toLowerCase();
+  const primaryCat = (shop.category?.name || "").toLowerCase();
+  const allCats = (shop.categories || []).map((c) => (c?.name || "").toLowerCase());
+
+  if (/\b(fashion|dress|cloth|boutique|hand art)\b/.test(shopName)) return "dress";
+  if (/\b(medi|pharmacy)\b/.test(shopName) || primaryCat.includes("pharmacy")) return "pharmacy";
+  if (/\b(auto|car|bike|garage|motor)\b/.test(shopName) || primaryCat.includes("automotive")) return "auto-service";
+  if (/\b(electric|repair|plumber|wifi)\b/.test(shopName) || primaryCat.includes("repair")) return "services";
+  if (/\b(all services)\b/.test(shopName)) return "services";
+  if (/\b(walton|minister)\b/.test(shopName) || primaryCat === "home appliances" || primaryCat === "grocery") {
+    return "home-items";
+  }
+  if (/\b(bismillah|restaurant|cafe|bistro)\b/.test(shopName) || ["food & drink", "restaurant", "cafe"].includes(primaryCat)) {
+    return "restaurant";
+  }
+  if (/\bfurniture\b/.test(shopName) || primaryCat === "furniture") return "furniture";
+  if (allCats.includes("clothing") || allCats.includes("fashion")) return "dress";
+  return "others";
+}
+
+function shopMatchesLandmark(shop, landmarkId) {
+  const primaryLandmark = classifyShopPrimaryId(shop);
+  if (primaryLandmark === landmarkId) return true;
+  // Multi-service hub also supports Auto Mobile Services
+  if (landmarkId === "auto-service" && /\ball services\b/i.test(shop.name || "")) return true;
+  if (landmarkId === "services" && /\b(rupayan)\b/i.test(shop.name || "")) return false;
+  return false;
+}
 
 // Continuous Looping Road Track (Superellipse for smooth vehicle navigation)
 function getRoadTrackPoint(progress) {
   const t = ((progress % 1) + 1) % 1;
   const angle = t * Math.PI * 2;
-  const R = 8.6; // radius of boulevard looping around My Home block
+  const R = 8.6;
 
   const cosA = Math.cos(angle);
   const sinA = Math.sin(angle);
   const px = THREE.MathUtils.clamp(Math.sign(cosA) * Math.min(R, Math.abs(cosA) * (R * 1.36)), -R, R);
   const pz = THREE.MathUtils.clamp(Math.sign(sinA) * Math.min(R, Math.abs(sinA) * (R * 1.36)), -R, R);
 
-  // Tangent calculation for smooth vehicle heading alignment
   const dt = 0.005;
   const nAngle = ((t + dt) % 1) * Math.PI * 2;
   const nCos = Math.cos(nAngle);
@@ -169,9 +359,91 @@ function getRoadTrackPoint(progress) {
   return { x: px, z: pz, heading };
 }
 
-export default function Hero3DIsland() {
+/**
+ * Create a high-resolution floating teardrop pin sprite with crisp auto-sized typography.
+ */
+function createPinSprite(lm) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 560;
+  canvas.height = 148;
+  const ctx = canvas.getContext("2d");
+
+  const labelText = `${lm.icon} ${lm.name}`;
+  let fontSize = 33;
+  ctx.font = `800 ${fontSize}px Inter, system-ui, -apple-system, sans-serif`;
+  while (ctx.measureText(labelText).width > 470 && fontSize > 22) {
+    fontSize -= 2;
+    ctx.font = `800 ${fontSize}px Inter, system-ui, -apple-system, sans-serif`;
+  }
+
+  const textWidth = ctx.measureText(labelText).width;
+  const pillW = Math.max(250, Math.min(524, textWidth + 68));
+  const pillH = 82;
+  const x = (canvas.width - pillW) / 2;
+  const y = 10;
+  const r = pillH / 2;
+
+  ctx.save();
+  ctx.shadowColor = "rgba(15, 23, 42, 0.22)";
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 5;
+
+  ctx.fillStyle = lm.pinBg;
+  ctx.strokeStyle = lm.badgeColor;
+  ctx.lineWidth = 6;
+
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + pillW - r, y);
+  ctx.quadraticCurveTo(x + pillW, y, x + pillW, y + r);
+  ctx.lineTo(x + pillW, y + pillH - r);
+  ctx.quadraticCurveTo(x + pillW, y + pillH, x + pillW - r, y + pillH);
+  ctx.lineTo(canvas.width / 2 + 16, y + pillH);
+  ctx.lineTo(canvas.width / 2, y + pillH + 24);
+  ctx.lineTo(canvas.width / 2 - 16, y + pillH);
+  ctx.lineTo(x + r, y + pillH);
+  ctx.quadraticCurveTo(x, y + pillH, x, y + pillH - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = lm.pinText;
+  ctx.font = `800 ${fontSize}px Inter, system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(labelText, canvas.width / 2, y + pillH / 2 + 1);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+
+  const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(spriteMat);
+  sprite.scale.set(5.2, 1.38, 1);
+  sprite.position.y = 0.78;
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+export default function Hero3DIsland({ shops: propShops, products: propProducts, services: propServices }) {
   const mountRef = useRef(null);
+  const { user } = useAuth();
+  const { addItem } = useCart();
+
+  // Optional internal catalog fallback so Hero3DIsland stays self-contained even without props
+  const fallbackShopsQuery = useCollection("/shops", { limit: 50 }, { enabled: !propShops });
+  const fallbackProductsQuery = useCollection("/products", { limit: 50 }, { enabled: !propProducts });
+  const fallbackServicesQuery = useCollection("/services", { limit: 50 }, { enabled: !propServices });
+
+  const allShops = propShops || fallbackShopsQuery.data?.items || [];
+  const allProducts = propProducts || fallbackProductsQuery.data?.items || [];
+  const allServices = propServices || fallbackServicesQuery.data?.items || [];
+
   const [activeLandmark, setActiveLandmark] = useState(null);
+  const [boxTab, setBoxTab] = useState("items"); // 'items' | 'shops'
   const [timeOfDay, setTimeOfDay] = useState("day"); // 'day' | 'sunset' | 'night'
   const [autoRotate, setAutoRotate] = useState(true);
   const [hasInteracted, setHasInteracted] = useState(false);
@@ -182,8 +454,79 @@ export default function Hero3DIsland() {
   const controlsRef = useRef(null);
   const lightsRef = useRef({});
   const animatedRefs = useRef({});
+  const selectionRingRef = useRef(null);
 
-  // Initialize ultra-detailed expansive 3D scene
+  // Reset sub-tab when switching selected 3D shop
+  useEffect(() => {
+    setBoxTab("items");
+  }, [activeLandmark?.id]);
+
+  // Move glowing ground selection ring onto the clicked 3D shop
+  useEffect(() => {
+    const ring = selectionRingRef.current;
+    if (!ring) return;
+    if (!activeLandmark) {
+      ring.visible = false;
+      return;
+    }
+    const [cx, cz] = activeLandmark.buildingCenter || [0, 0];
+    const scaleRadius = activeLandmark.ringRadius || 3.8;
+    ring.position.set(cx, 0.24, cz);
+    ring.scale.set(scaleRadius, scaleRadius, 1);
+    ring.visible = true;
+  }, [activeLandmark]);
+
+  // Compute shop-related real products, services, and local shops for the active landmark
+  const shopShowcase = useMemo(() => {
+    if (!activeLandmark) return { items: [], shops: [] };
+    const id = activeLandmark.id;
+
+    if (id === "home") {
+      const featuredProducts = [...allProducts]
+        .sort((a, b) => Number(Boolean(b.discountPrice)) - Number(Boolean(a.discountPrice)))
+        .slice(0, 6)
+        .map((p) => ({ ...p, _kind: "product" }));
+      const featuredServices = allServices.slice(0, 2).map((s) => ({ ...s, _kind: "service" }));
+      return {
+        items: [...featuredProducts, ...featuredServices],
+        shops: allShops.slice(0, 6),
+      };
+    }
+
+    const matchedProducts = allProducts
+      .filter((p) => classifyItemToShopId(p, "product") === id)
+      .map((p) => ({ ...p, _kind: "product" }));
+
+    const matchedServices = allServices
+      .filter((s) => {
+        if (id === "services") return classifyItemToShopId(s, "service") !== "auto-service";
+        return classifyItemToShopId(s, "service") === id;
+      })
+      .map((s) => ({ ...s, _kind: "service" }));
+
+    const matchedShops = allShops.filter((shop) => shopMatchesLandmark(shop, id));
+
+    return {
+      items: [...matchedProducts, ...matchedServices],
+      shops: matchedShops,
+    };
+  }, [activeLandmark, allProducts, allServices, allShops]);
+
+  const handleQuickAddCart = useCallback(
+    (e, product) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!user) {
+        toast.error("Please sign in to add products to your cart");
+        return;
+      }
+      addItem(product);
+      toast.success(`Added ${product.name} to your cart`);
+    },
+    [user, addItem]
+  );
+
+  // Initialize ultra-detailed interactive 3D diorama
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -191,17 +534,14 @@ export default function Hero3DIsland() {
     const width = container.clientWidth || 700;
     const height = container.clientHeight || 600;
 
-    // 1. Three.js Scene with Studio Matte Background
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#F8F9FA");
     sceneRef.current = scene;
 
-    // 2. Isometric High-Detail Perspective Camera
-    const camera = new THREE.PerspectiveCamera(32, width / height, 0.5, 200);
-    camera.position.set(31, 24, 31);
+    const camera = new THREE.PerspectiveCamera(32, width / height, 0.5, 220);
+    camera.position.set(32, 25, 32);
     cameraRef.current = camera;
 
-    // 3. WebGL Renderer with High-Fidelity Soft Shadows
     let renderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -223,17 +563,16 @@ export default function Hero3DIsland() {
       return;
     }
 
-    // 4. OrbitControls with smooth damping and pitch bounds
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
-    controls.maxPolarAngle = Math.PI / 2.14; // never look below ground base
+    controls.maxPolarAngle = Math.PI / 2.14;
     controls.minPolarAngle = Math.PI / 7;
     controls.minDistance = 12;
-    controls.maxDistance = 55;
+    controls.maxDistance = 58;
     controls.target.set(0, 1.6, 0);
     controls.autoRotate = autoRotate;
-    controls.autoRotateSpeed = 0.45;
+    controls.autoRotateSpeed = 0.42;
     controlsRef.current = controls;
 
     controls.addEventListener("start", () => {
@@ -241,11 +580,11 @@ export default function Hero3DIsland() {
       setAutoRotate(false);
     });
 
-    // 5. Lighting Setup (Soft Studio Warm Daylight with PBR specular highlights)
+    // Studio Warm Lighting
     const ambientLight = new THREE.AmbientLight("#fff8ee", 1.25);
     scene.add(ambientLight);
 
-    const dirLight = new THREE.DirectionalLight("#fff4e0", 2.6);
+    const dirLight = new THREE.DirectionalLight("#fff4e0", 2.55);
     dirLight.position.set(24, 34, 20);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.width = 2048;
@@ -257,7 +596,7 @@ export default function Hero3DIsland() {
     dirLight.shadow.camera.top = 26;
     dirLight.shadow.camera.bottom = -26;
     dirLight.shadow.bias = -0.0002;
-    dirLight.shadow.radius = 2.0; // soft penumbra
+    dirLight.shadow.radius = 2.0;
     scene.add(dirLight);
 
     const fillLight = new THREE.DirectionalLight("#c2dcff", 0.95);
@@ -269,25 +608,19 @@ export default function Hero3DIsland() {
 
     lightsRef.current = { ambientLight, dirLight, fillLight, groundHemiLight };
 
-    // ========================================================
-    // PHYSICALLY BASED RENDERING (PBR) MATERIALS
-    // (Replaced flat MeshLambert with velvety, organic MeshStandardMaterial)
-    // ========================================================
+    // Shared PBR Material Palette
     const mats = {
-      // Ground Layers
       dirtCore: new THREE.MeshStandardMaterial({ color: "#4a311f", roughness: 0.75, metalness: 0.05 }),
       dirtMid: new THREE.MeshStandardMaterial({ color: "#8a5e3c", roughness: 0.72, metalness: 0.04 }),
       dirtLip: new THREE.MeshStandardMaterial({ color: "#ded4c7", roughness: 0.68, metalness: 0.06 }),
       grassLawn: new THREE.MeshStandardMaterial({ color: "#b9d89a", roughness: 0.85, metalness: 0.02 }),
       grassDark: new THREE.MeshStandardMaterial({ color: "#92b770", roughness: 0.85, metalness: 0.02 }),
       sidewalk: new THREE.MeshStandardMaterial({ color: "#eee6d9", roughness: 0.75, metalness: 0.04 }),
-      curbStone: new THREE.MeshStandardMaterial({ color: "#d2c7b5", roughness: 0.78, metalness: 0.05 }),
       plazaPave: new THREE.MeshStandardMaterial({ color: "#e4dbcb", roughness: 0.75, metalness: 0.05 }),
       roadAsphalt: new THREE.MeshStandardMaterial({ color: "#2d3440", roughness: 0.82, metalness: 0.06 }),
       roadDashes: new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.6, metalness: 0.02 }),
       crosswalk: new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.55, metalness: 0.02 }),
 
-      // My Home Villa (Soft Creamy Stucco & Warm Terracotta)
       villaWall: new THREE.MeshStandardMaterial({ color: "#fcf7ef", roughness: 0.68, metalness: 0.02 }),
       villaRoof: new THREE.MeshStandardMaterial({ color: "#c45330", roughness: 0.58, metalness: 0.04 }),
       villaTrim: new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.5, metalness: 0.05 }),
@@ -297,43 +630,42 @@ export default function Hero3DIsland() {
         roughness: 0.12,
         metalness: 0.35,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.85,
       }),
       villaChimney: new THREE.MeshStandardMaterial({ color: "#f1f5f9", roughness: 0.6, metalness: 0.02 }),
 
-      // Central Hospital (Crisp White & Soft Medical Sky Blue)
-      hospWhite: new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.55, metalness: 0.05 }),
-      hospBlue: new THREE.MeshStandardMaterial({ color: "#38bdf8", roughness: 0.5, metalness: 0.08 }),
-      hospRed: new THREE.MeshStandardMaterial({ color: "#ef4444", roughness: 0.45, metalness: 0.05 }),
-      hospDark: new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.65, metalness: 0.15 }),
-
-      // Pharmacy (Herbal Mint & Clean Light White)
       pharmMint: new THREE.MeshStandardMaterial({ color: "#10b981", roughness: 0.5, metalness: 0.06 }),
       pharmLight: new THREE.MeshStandardMaterial({ color: "#ecfdf5", roughness: 0.6, metalness: 0.03 }),
       pharmGreen: new THREE.MeshStandardMaterial({ color: "#059669", roughness: 0.45, metalness: 0.05 }),
+      hospBlue: new THREE.MeshStandardMaterial({ color: "#38bdf8", roughness: 0.5, metalness: 0.08 }),
+      hospRed: new THREE.MeshStandardMaterial({ color: "#ef4444", roughness: 0.45, metalness: 0.05 }),
 
-      // Auto & Bike Service (Industrial Slate & Racing Accents)
       autoGray: new THREE.MeshStandardMaterial({ color: "#8a99ac", roughness: 0.65, metalness: 0.12 }),
-      autoDark: new THREE.MeshStandardMaterial({ color: "#475569", roughness: 0.65, metalness: 0.2 }),
+      autoDark: new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.65, metalness: 0.2 }),
       autoRed: new THREE.MeshStandardMaterial({ color: "#dc2626", roughness: 0.4, metalness: 0.15 }),
       autoYellow: new THREE.MeshStandardMaterial({ color: "#f59e0b", roughness: 0.4, metalness: 0.12 }),
-      metalPlate: new THREE.MeshStandardMaterial({ color: "#94a3b8", roughness: 0.25, metalness: 0.85 }),
+      metalPlate: new THREE.MeshStandardMaterial({ color: "#cbd5e1", roughness: 0.25, metalness: 0.85 }),
 
-      // Market & Grocery (Vibrant matte fabric canopies & wooden crates)
-      awningRed: new THREE.MeshStandardMaterial({ color: "#e11d48", roughness: 0.6, metalness: 0.02 }),
+      // Services Hub
+      servIndigo: new THREE.MeshStandardMaterial({ color: "#0284c7", roughness: 0.48, metalness: 0.14 }),
+      servSlate: new THREE.MeshStandardMaterial({ color: "#e0f2fe", roughness: 0.55, metalness: 0.06 }),
+      servCyan: new THREE.MeshStandardMaterial({ color: "#06b6d4", roughness: 0.4, metalness: 0.2 }),
+
+      // Home Items
+      homeTeal: new THREE.MeshStandardMaterial({ color: "#0d9488", roughness: 0.5, metalness: 0.08 }),
+      homeCream: new THREE.MeshStandardMaterial({ color: "#f0fdfa", roughness: 0.55, metalness: 0.04 }),
       awningGreen: new THREE.MeshStandardMaterial({ color: "#16a34a", roughness: 0.6, metalness: 0.02 }),
       awningBlue: new THREE.MeshStandardMaterial({ color: "#2563eb", roughness: 0.6, metalness: 0.02 }),
+      awningRed: new THREE.MeshStandardMaterial({ color: "#e11d48", roughness: 0.6, metalness: 0.02 }),
       awningYellow: new THREE.MeshStandardMaterial({ color: "#facc15", roughness: 0.6, metalness: 0.02 }),
-      crateWood: new THREE.MeshStandardMaterial({ color: "#b48356", roughness: 0.78, metalness: 0.03 }),
-      fruitRed: new THREE.MeshStandardMaterial({ color: "#ef4444", roughness: 0.45, metalness: 0.05 }),
-      fruitOrange: new THREE.MeshStandardMaterial({ color: "#f97316", roughness: 0.45, metalness: 0.05 }),
-      fruitYellow: new THREE.MeshStandardMaterial({ color: "#eab308", roughness: 0.45, metalness: 0.05 }),
-      fruitGreen: new THREE.MeshStandardMaterial({ color: "#22c55e", roughness: 0.45, metalness: 0.05 }),
-      fruitPurple: new THREE.MeshStandardMaterial({ color: "#7c3aed", roughness: 0.45, metalness: 0.05 }),
 
-      // Laundry & Restaurant
-      laundryCyan: new THREE.MeshStandardMaterial({ color: "#0284c7", roughness: 0.52, metalness: 0.1 }),
-      restTerracotta: new THREE.MeshStandardMaterial({ color: "#ea580c", roughness: 0.6, metalness: 0.04 }),
+      // Dress Boutique
+      dressPink: new THREE.MeshStandardMaterial({ color: "#db2777", roughness: 0.48, metalness: 0.06 }),
+      dressBlush: new THREE.MeshStandardMaterial({ color: "#fdf2f8", roughness: 0.58, metalness: 0.03 }),
+      dressGold: new THREE.MeshStandardMaterial({ color: "#f59e0b", roughness: 0.3, metalness: 0.65 }),
+
+      // Restaurant
+      restTerracotta: new THREE.MeshStandardMaterial({ color: "#ea580c", roughness: 0.58, metalness: 0.04 }),
       fountainWater: new THREE.MeshStandardMaterial({
         color: "#0ea5e9",
         roughness: 0.15,
@@ -342,9 +674,20 @@ export default function Hero3DIsland() {
         opacity: 0.85,
       }),
 
-      // Nature & Infrastructure
+      // Furniture Showroom
+      furnWalnut: new THREE.MeshStandardMaterial({ color: "#78350f", roughness: 0.55, metalness: 0.06 }),
+      furnOak: new THREE.MeshStandardMaterial({ color: "#d97706", roughness: 0.6, metalness: 0.05 }),
+      furnCream: new THREE.MeshStandardMaterial({ color: "#fef3c7", roughness: 0.62, metalness: 0.03 }),
+      furnSofa: new THREE.MeshStandardMaterial({ color: "#0f766e", roughness: 0.72, metalness: 0.04 }),
+
+      // Others Variety Mart
+      othersPurple: new THREE.MeshStandardMaterial({ color: "#7c3aed", roughness: 0.48, metalness: 0.08 }),
+      othersLavender: new THREE.MeshStandardMaterial({ color: "#f5f3ff", roughness: 0.58, metalness: 0.04 }),
+      crateWood: new THREE.MeshStandardMaterial({ color: "#b48356", roughness: 0.78, metalness: 0.03 }),
+
+      // Vehicles, Infrastructure & People
       poleWood: new THREE.MeshStandardMaterial({ color: "#61432b", roughness: 0.8, metalness: 0.02 }),
-      wireMat: new THREE.LineBasicMaterial({ color: "#334155", linewidth: 1 }),
+      wireMat: new THREE.LineBasicMaterial({ color: "#334155" }),
       treeTrunk: new THREE.MeshStandardMaterial({ color: "#543a25", roughness: 0.8, metalness: 0.02 }),
       leafLight: new THREE.MeshStandardMaterial({ color: "#5bbd50", roughness: 0.72, metalness: 0.02 }),
       leafMid: new THREE.MeshStandardMaterial({ color: "#3f9c35", roughness: 0.72, metalness: 0.02 }),
@@ -352,11 +695,9 @@ export default function Hero3DIsland() {
       lampMetal: new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.4, metalness: 0.6 }),
       lampGlow: new THREE.MeshBasicMaterial({ color: "#fef08a" }),
 
-      // Vehicles (Glossy Automotive Lacquer)
       carRed: new THREE.MeshStandardMaterial({ color: "#dc2626", roughness: 0.2, metalness: 0.22 }),
       carBlue: new THREE.MeshStandardMaterial({ color: "#2563eb", roughness: 0.2, metalness: 0.22 }),
       carYellow: new THREE.MeshStandardMaterial({ color: "#eab308", roughness: 0.2, metalness: 0.22 }),
-      carWhite: new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.2, metalness: 0.22 }),
       cngGreen: new THREE.MeshStandardMaterial({ color: "#16a34a", roughness: 0.35, metalness: 0.1 }),
       cngYellow: new THREE.MeshStandardMaterial({ color: "#facc15", roughness: 0.4, metalness: 0.05 }),
       wheelRubber: new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.85, metalness: 0.05 }),
@@ -364,7 +705,6 @@ export default function Hero3DIsland() {
       headlightGlow: new THREE.MeshBasicMaterial({ color: "#fef08a" }),
       taillightGlow: new THREE.MeshBasicMaterial({ color: "#ef4444" }),
 
-      // Pedestrians
       skinTone: new THREE.MeshStandardMaterial({ color: "#fed7aa", roughness: 0.65, metalness: 0.02 }),
       skinToneAlt: new THREE.MeshStandardMaterial({ color: "#fbcfe8", roughness: 0.65, metalness: 0.02 }),
       clothesNavy: new THREE.MeshStandardMaterial({ color: "#1e3a8a", roughness: 0.7, metalness: 0.02 }),
@@ -377,17 +717,23 @@ export default function Hero3DIsland() {
       hairDark: new THREE.MeshStandardMaterial({ color: "#0f172a", roughness: 0.8, metalness: 0.05 }),
     };
 
-    // Root Diorama Group
     const diorama = new THREE.Group();
     scene.add(diorama);
 
+    // Track all clickable shop building groups separately from pins
+    const clickableBuildings = [];
+    const registerShopBuilding = (group, landmarkId) => {
+      group.userData.landmark = LANDMARK_BY_ID[landmarkId];
+      diorama.add(group);
+      clickableBuildings.push(group);
+    };
+
     // ========================================================
-    // 1. EXPANSIVE 34x34 DIORAMA BASE WITH BEVELED ROUNDED EDGES
+    // 1. EXPANSIVE 35.6x35.6 DIORAMA BASE
     // ========================================================
-    const baseSize = 34.0;
+    const baseSize = 35.6;
     const baseH = 2.2;
 
-    // Subterranean Earthen Core with rounded edges
     const earthCore = new THREE.Mesh(
       new RoundedBoxGeometry(baseSize, baseH, baseSize, 4, 0.4),
       mats.dirtCore
@@ -396,7 +742,6 @@ export default function Hero3DIsland() {
     earthCore.receiveShadow = true;
     diorama.add(earthCore);
 
-    // Mid-tier Strata Layer with soft bevel
     const earthMid = new THREE.Mesh(
       new RoundedBoxGeometry(baseSize + 0.3, 0.4, baseSize + 0.3, 4, 0.15),
       mats.dirtMid
@@ -405,7 +750,6 @@ export default function Hero3DIsland() {
     earthMid.receiveShadow = true;
     diorama.add(earthMid);
 
-    // Beveled Top Clay/Stone Trim Lip
     const earthLip = new THREE.Mesh(
       new RoundedBoxGeometry(baseSize + 0.5, 0.28, baseSize + 0.5, 4, 0.12),
       mats.dirtLip
@@ -414,7 +758,6 @@ export default function Hero3DIsland() {
     earthLip.receiveShadow = true;
     diorama.add(earthLip);
 
-    // Top Emerald Grass Soil Plane
     const topGrass = new THREE.Mesh(
       new RoundedBoxGeometry(baseSize - 0.1, 0.22, baseSize - 0.1, 4, 0.1),
       mats.grassLawn
@@ -424,29 +767,26 @@ export default function Hero3DIsland() {
     diorama.add(topGrass);
 
     // ========================================================
-    // 2. EXPANDED TWO-LANE BOULEVARD (LOOPING ASPHALT HIGHWAY)
+    // 2. LOOPING TWO-LANE BOULEVARD & PLAZAS
     // ========================================================
     const roadGroup = new THREE.Group();
     diorama.add(roadGroup);
 
-    const roadW = 3.4; // wide 2-lane road
+    const roadW = 3.4;
     const roadY = 0.16;
-    const loopR = 8.6; // boulevard track radius
+    const loopR = 8.6;
 
-    // 4 Straight Highway Avenues
     const makeRoadSegment = (w, d, x, z) => {
       const seg = new THREE.Mesh(new THREE.BoxGeometry(w, 0.04, d), mats.roadAsphalt);
       seg.position.set(x, roadY, z);
       seg.receiveShadow = true;
       roadGroup.add(seg);
     };
+    makeRoadSegment(20.6, roadW, 0, loopR);
+    makeRoadSegment(20.6, roadW, 0, -loopR);
+    makeRoadSegment(roadW, 20.6, -loopR, 0);
+    makeRoadSegment(roadW, 20.6, loopR, 0);
 
-    makeRoadSegment(20.6, roadW, 0, loopR); // South Avenue
-    makeRoadSegment(20.6, roadW, 0, -loopR); // North Avenue
-    makeRoadSegment(roadW, 20.6, -loopR, 0); // West Avenue
-    makeRoadSegment(roadW, 20.6, loopR, 0); // East Avenue
-
-    // 4 Corner Intersections
     const makeIntersection = (x, z) => {
       const box = new THREE.Mesh(new THREE.BoxGeometry(roadW, 0.04, roadW), mats.roadAsphalt);
       box.position.set(x, roadY, z);
@@ -458,7 +798,6 @@ export default function Hero3DIsland() {
     makeIntersection(-loopR, loopR);
     makeIntersection(loopR, loopR);
 
-    // Dashed White Lane Divider Lines
     const drawDashedLines = (x1, z1, x2, z2) => {
       const dx = x2 - x1;
       const dz = z2 - z1;
@@ -466,23 +805,19 @@ export default function Hero3DIsland() {
       const steps = Math.floor(dist / 1.4);
       for (let i = 0; i <= steps; i++) {
         const frac = i / steps;
-        const x = x1 + dx * frac;
-        const z = z1 + dz * frac;
         const dash = new THREE.Mesh(
           new THREE.BoxGeometry(dx !== 0 ? 0.75 : 0.15, 0.05, dz !== 0 ? 0.75 : 0.15),
           mats.roadDashes
         );
-        dash.position.set(x, roadY + 0.01, z);
+        dash.position.set(x1 + dx * frac, roadY + 0.01, z1 + dz * frac);
         roadGroup.add(dash);
       }
     };
-
     drawDashedLines(-6.8, loopR, 6.8, loopR);
     drawDashedLines(-6.8, -loopR, 6.8, -loopR);
     drawDashedLines(-loopR, -6.8, -loopR, 6.8);
     drawDashedLines(loopR, -6.8, loopR, 6.8);
 
-    // Pedestrian Zebra Crosswalks
     const makeCrosswalk = (cx, cz, isVertical = false) => {
       for (let offset = -1.3; offset <= 1.3; offset += 0.42) {
         const stripe = new THREE.Mesh(
@@ -498,75 +833,64 @@ export default function Hero3DIsland() {
     makeCrosswalk(0, -loopR, false);
     makeCrosswalk(loopR, 0, true);
 
-    // Sidewalk Pavements & Plazas with rounded corners
     const makePavedPlaza = (w, d, x, z) => {
       const p = new THREE.Mesh(new RoundedBoxGeometry(w, 0.14, d, 3, 0.08), mats.sidewalk);
       p.position.set(x, 0.12, z);
       p.receiveShadow = true;
       diorama.add(p);
     };
+    makePavedPlaza(12.6, 12.6, 0, 0); // Center Home
+    makePavedPlaza(6.8, 18.6, -13.4, -0.2); // West Promenade (Pharmacy + Services)
+    makePavedPlaza(15.2, 6.6, -1.0, -13.4); // North Garage Plaza (Auto Mobile Services)
+    makePavedPlaza(6.8, 17.6, 13.4, -0.6); // East Promenade (Home Items + Dress)
+    makePavedPlaza(8.4, 6.8, 12.2, 13.2); // South-East Bistro Plaza (Restaurant)
+    makePavedPlaza(15.6, 6.4, -2.4, 13.4); // South Front Gap Plazas (Furniture + Others!)
 
-    makePavedPlaza(12.6, 12.6, 0, 0); // Center Home Block
-    makePavedPlaza(7.6, 13.0, -12.4, 6.0); // Hospital Plaza
-    makePavedPlaza(7.6, 13.0, -12.4, -6.8); // Pharmacy Plaza
-    makePavedPlaza(17.4, 7.6, 0, -13.6); // Auto Garage Workshop Plaza
-    makePavedPlaza(7.6, 12.0, 12.6, -6.5); // Bazaar & Grocery Market Plaza
-    makePavedPlaza(7.6, 14.0, 12.4, 6.5); // Restaurant & Laundry Plaza
+    // Glowing Royal-Blue Selection Ring rendered beneath currently selected 3D Shop
+    const selectionRingGeo = new THREE.RingGeometry(0.86, 1.0, 48);
+    selectionRingGeo.rotateX(-Math.PI / 2);
+    const selectionRingMat = new THREE.MeshBasicMaterial({
+      color: "#2563eb",
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    });
+    const selectionRing = new THREE.Mesh(selectionRingGeo, selectionRingMat);
+    selectionRing.visible = false;
+    diorama.add(selectionRing);
+    selectionRingRef.current = selectionRing;
 
     // ========================================================
-    // 3. CENTERPIECE — "MY HOME" (BEVELED BUNGALOW MATCHING VIDEO)
+    // 3. CENTERPIECE — "MY HOME" BUNGALOW
     // ========================================================
     const homeGroup = new THREE.Group();
-    diorama.add(homeGroup);
-
-    // Manicured Yard Lawn
     const homeLawn = new THREE.Mesh(new RoundedBoxGeometry(10.8, 0.15, 10.8, 3, 0.08), mats.grassDark);
     homeLawn.position.set(0, 0.13, 0);
     homeLawn.receiveShadow = true;
-    homeGroup.add(homeLawn);
-
-    // Flagstone Garden Pathway to Front Gate
     const walkStone = new THREE.Mesh(new RoundedBoxGeometry(1.8, 0.16, 4.4, 2, 0.04), mats.plazaPave);
     walkStone.position.set(0, 0.14, 3.2);
-    homeGroup.add(walkStone);
-
-    // Cozy Beige House Body with soft rounded corners
     const houseBody = new THREE.Mesh(new RoundedBoxGeometry(5.4, 2.3, 4.6, 4, 0.12), mats.villaWall);
     houseBody.position.set(0, 1.3, -0.4);
     houseBody.castShadow = true;
-    houseBody.receiveShadow = true;
-    homeGroup.add(houseBody);
-
-    // Warm Terracotta Hipped Pitched Roof
     const houseRoof = new THREE.Mesh(new THREE.ConeGeometry(4.4, 1.6, 4), mats.villaRoof);
     houseRoof.position.set(0, 3.25, -0.4);
     houseRoof.rotation.y = Math.PI / 4;
     houseRoof.scale.set(1.18, 0.85, 1.05);
     houseRoof.castShadow = true;
-    homeGroup.add(houseRoof);
-
-    // Chimney with terracotta cap
     const chimney = new THREE.Mesh(new RoundedBoxGeometry(0.55, 1.2, 0.55, 2, 0.05), mats.villaChimney);
     chimney.position.set(1.4, 3.4, -0.8);
     const chimneyCap = new THREE.Mesh(new RoundedBoxGeometry(0.7, 0.12, 0.7, 2, 0.03), mats.villaRoof);
     chimneyCap.position.set(1.4, 4.05, -0.8);
-    homeGroup.add(chimney, chimneyCap);
-
-    // Front Porch Veranda with White Posts
     const porchRoof = new THREE.Mesh(new RoundedBoxGeometry(2.4, 0.15, 1.4, 2, 0.04), mats.villaRoof);
     porchRoof.position.set(0, 2.3, 2.2);
     const post1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.0, 16), mats.villaTrim);
     post1.position.set(-1.0, 1.15, 2.7);
     const post2 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.0, 16), mats.villaTrim);
     post2.position.set(1.0, 1.15, 2.7);
-    homeGroup.add(porchRoof, post1, post2);
-
-    // Front Wooden Door
     const frontDoor = new THREE.Mesh(new RoundedBoxGeometry(0.9, 1.6, 0.08, 2, 0.02), mats.villaFence);
     frontDoor.position.set(0, 0.95, 1.92);
-    homeGroup.add(frontDoor);
+    homeGroup.add(homeLawn, walkStone, houseBody, houseRoof, chimney, chimneyCap, porchRoof, post1, post2, frontDoor);
 
-    // Front Framed Windows
     const makeHomeWindow = (wx, wy, wz) => {
       const g = new THREE.Group();
       const frame = new THREE.Mesh(new RoundedBoxGeometry(1.2, 0.9, 0.06, 2, 0.02), mats.villaTrim);
@@ -575,427 +899,448 @@ export default function Hero3DIsland() {
       g.position.set(wx, wy, wz);
       return g;
     };
-    homeGroup.add(makeHomeWindow(-1.8, 1.4, 1.92));
-    homeGroup.add(makeHomeWindow(1.8, 1.4, 1.92));
+    homeGroup.add(makeHomeWindow(-1.8, 1.4, 1.92), makeHomeWindow(1.8, 1.4, 1.92));
 
-    // Surrounding Boundary Fence (White Posts & Wooden Rails)
     const makeFenceRail = (w, d, x, z) => {
       const rail = new THREE.Mesh(new RoundedBoxGeometry(w, 0.65, d, 2, 0.04), mats.villaWall);
       rail.position.set(x, 0.48, z);
       rail.castShadow = true;
       homeGroup.add(rail);
     };
-    makeFenceRail(10.8, 0.18, 0, -5.3); // back
-    makeFenceRail(0.18, 10.8, -5.3, 0); // left
-    makeFenceRail(0.18, 10.8, 5.3, 0); // right
-    makeFenceRail(4.2, 0.18, -3.3, 5.3); // front left
-    makeFenceRail(4.2, 0.18, 3.3, 5.3); // front right
+    makeFenceRail(10.8, 0.18, 0, -5.3);
+    makeFenceRail(0.18, 10.8, -5.3, 0);
+    makeFenceRail(0.18, 10.8, 5.3, 0);
+    makeFenceRail(4.2, 0.18, -3.3, 5.3);
+    makeFenceRail(4.2, 0.18, 3.3, 5.3);
 
-    // Front Gate Entry Pillars & Mailbox
-    const gateCol1 = new THREE.Mesh(new RoundedBoxGeometry(0.4, 1.0, 0.4, 2, 0.04), mats.villaTrim);
-    gateCol1.position.set(-1.1, 0.65, 5.3);
-    const gateCol2 = new THREE.Mesh(new RoundedBoxGeometry(0.4, 1.0, 0.4, 2, 0.04), mats.villaTrim);
-    gateCol2.position.set(1.1, 0.65, 5.3);
-    const mailbox = new THREE.Mesh(new RoundedBoxGeometry(0.35, 0.4, 0.25, 2, 0.04), mats.hospRed);
-    mailbox.position.set(1.1, 1.25, 5.3);
-    homeGroup.add(gateCol1, gateCol2, mailbox);
-
-    // Backyard Trees & Garden Shrubs (Smooth spheres)
-    const addShrub = (sx, sz, mat) => {
-      const sh = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 12), mat);
-      sh.position.set(sx, 0.4, sz);
-      sh.castShadow = true;
-      homeGroup.add(sh);
-    };
-    addShrub(-3.8, 3.6, mats.leafMid);
-    addShrub(-3.8, 2.4, mats.leafLight);
-    addShrub(3.8, 3.6, mats.leafLight);
-    addShrub(3.8, 2.4, mats.leafMid);
-
-    // Lush trees in home yard
     const yardTree1 = new THREE.Mesh(new THREE.SphereGeometry(0.9, 20, 16), mats.leafDark);
     yardTree1.position.set(-3.2, 1.6, -3.2);
-    yardTree1.castShadow = true;
     const yardTree2 = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 16), mats.leafMid);
     yardTree2.position.set(-3.4, 2.3, -3.2);
     homeGroup.add(yardTree1, yardTree2);
+    registerShopBuilding(homeGroup, "home");
 
     // ========================================================
-    // 4. CENTRAL HOSPITAL (FRONT LEFT CLINIC)
+    // 4. AUTO MOBILE SERVICES (NORTH GARAGE WORKSHOP)
     // ========================================================
-    const hospGroup = new THREE.Group();
-    hospGroup.position.set(-12.2, 0, 6.5);
-    diorama.add(hospGroup);
+    const autoGroup = new THREE.Group();
+    autoGroup.position.set(-1.0, 0, -13.4);
 
-    // Two-Story Medical Center Body with rounded edges
-    const hospTower = new THREE.Mesh(new RoundedBoxGeometry(5.4, 3.8, 5.4, 4, 0.15), mats.hospWhite);
-    hospTower.position.set(0, 2.0, 0);
-    hospTower.castShadow = true;
-    hospTower.receiveShadow = true;
-    hospGroup.add(hospTower);
+    const autoBody = new THREE.Mesh(new RoundedBoxGeometry(11.6, 4.3, 5.2, 4, 0.16), mats.autoGray);
+    autoBody.position.set(0, 2.25, 0);
+    autoBody.castShadow = true;
+    const autoRoof = new THREE.Mesh(new RoundedBoxGeometry(12.0, 0.35, 5.6, 3, 0.08), mats.autoDark);
+    autoRoof.position.set(0, 4.5, 0);
+    const autoSign = new THREE.Mesh(new RoundedBoxGeometry(10.0, 0.85, 0.16, 2, 0.04), mats.autoRed);
+    autoSign.position.set(0, 3.9, 2.65);
 
-    // Sky-Blue Base Skirting & Roof Parapet
-    const hospBase = new THREE.Mesh(new RoundedBoxGeometry(5.5, 0.5, 5.5, 3, 0.1), mats.hospBlue);
-    hospBase.position.set(0, 0.35, 0);
-    const hospRoof = new THREE.Mesh(new RoundedBoxGeometry(5.5, 0.35, 5.5, 3, 0.1), mats.hospBlue);
-    hospRoof.position.set(0, 4.0, 0);
-    hospGroup.add(hospBase, hospRoof);
+    // Rooftop Giant Tire + Golden Wrench Roof Icon
+    const roofTire = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.28, 16, 28), mats.wheelRubber);
+    roofTire.position.set(-1.8, 5.35, 0.4);
+    const roofRim = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.25, 20), mats.metalPlate);
+    roofRim.rotation.x = Math.PI / 2;
+    roofRim.position.set(-1.8, 5.35, 0.4);
+    const roofWrenchShaft = new THREE.Mesh(new RoundedBoxGeometry(2.1, 0.22, 0.2, 2, 0.04), mats.autoYellow);
+    roofWrenchShaft.position.set(1.3, 5.1, 0.4);
+    roofWrenchShaft.rotation.z = 0.2;
 
-    // 3D Red Cross Sign on front
-    const makeRedCross = (x, y, z, rotY = 0) => {
+    // Two Open Bays
+    const bay1 = new THREE.Mesh(new RoundedBoxGeometry(3.4, 2.9, 0.2, 2, 0.05), mats.autoDark);
+    bay1.position.set(-3.0, 1.55, 2.55);
+    const bay2 = new THREE.Mesh(new RoundedBoxGeometry(3.4, 2.9, 0.2, 2, 0.05), mats.autoDark);
+    bay2.position.set(3.0, 1.55, 2.55);
+
+    // Hydraulic Lift Raising Car
+    const liftCol1 = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.3, 16), mats.metalPlate);
+    liftCol1.position.set(-4.2, 1.2, 3.1);
+    const liftCol2 = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.3, 16), mats.metalPlate);
+    liftCol2.position.set(-1.8, 1.2, 3.1);
+    const liftPlat = new THREE.Mesh(new RoundedBoxGeometry(2.4, 0.1, 2.8, 2, 0.04), mats.metalPlate);
+    liftPlat.position.set(-3.0, 1.9, 3.1);
+    const elevatedCar = new THREE.Mesh(new RoundedBoxGeometry(1.55, 0.78, 2.6, 4, 0.16), mats.carBlue);
+    elevatedCar.position.set(-3.0, 2.38, 3.1);
+    elevatedCar.castShadow = true;
+
+    // Motorcycle Tuning Bay + Tire Stack + Oil Barrels
+    const bikeBench = new THREE.Mesh(new RoundedBoxGeometry(0.45, 0.65, 1.5, 2, 0.06), mats.carRed);
+    bikeBench.position.set(3.0, 0.6, 3.2);
+    const bw1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 16), mats.wheelRubber);
+    bw1.rotation.z = Math.PI / 2;
+    bw1.position.set(3.0, 0.24, 2.5);
+    const bw2 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 16), mats.wheelRubber);
+    bw2.rotation.z = Math.PI / 2;
+    bw2.position.set(3.0, 0.24, 3.9);
+    const barrelRed = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.85, 20), mats.autoRed);
+    barrelRed.position.set(0.4, 0.5, 3.1);
+    const barrelYellow = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.85, 20), mats.autoYellow);
+    barrelYellow.position.set(1.1, 0.5, 3.0);
+
+    autoGroup.add(
+      autoBody, autoRoof, autoSign, roofTire, roofRim, roofWrenchShaft,
+      bay1, bay2, liftCol1, liftCol2, liftPlat, elevatedCar,
+      bikeBench, bw1, bw2, barrelRed, barrelYellow
+    );
+    for (let ty = 0.25; ty <= 1.0; ty += 0.26) {
+      const tire = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.12, 12, 20), mats.wheelRubber);
+      tire.rotation.x = Math.PI / 2;
+      tire.position.set(4.8, ty, 3.3);
+      autoGroup.add(tire);
+    }
+    registerShopBuilding(autoGroup, "auto-service");
+
+    // ========================================================
+    // 5. PHARMACY (WEST-NORTH HERBAL RX STORE)
+    // ========================================================
+    const pharmGroup = new THREE.Group();
+    pharmGroup.position.set(-13.4, 0, -6.2);
+
+    const pharmBody = new THREE.Mesh(new RoundedBoxGeometry(4.8, 3.3, 5.0, 4, 0.14), mats.pharmLight);
+    pharmBody.position.set(0, 1.75, 0);
+    pharmBody.castShadow = true;
+    const pharmFascia = new THREE.Mesh(new RoundedBoxGeometry(5.0, 0.52, 5.2, 3, 0.1), mats.pharmMint);
+    pharmFascia.position.set(0, 3.48, 0);
+
+    // 3D Cross Helper
+    const makeCross = (x, y, z, rotY, mat) => {
       const g = new THREE.Group();
-      const b1 = new THREE.Mesh(new RoundedBoxGeometry(1.2, 0.4, 0.12, 2, 0.04), mats.hospRed);
-      const b2 = new THREE.Mesh(new RoundedBoxGeometry(0.4, 1.2, 0.12, 2, 0.04), mats.hospRed);
+      const b1 = new THREE.Mesh(new RoundedBoxGeometry(1.15, 0.36, 0.16, 2, 0.04), mat);
+      const b2 = new THREE.Mesh(new RoundedBoxGeometry(0.36, 1.15, 0.16, 2, 0.04), mat);
       g.add(b1, b2);
       g.position.set(x, y, z);
       g.rotation.y = rotY;
       return g;
     };
-    hospGroup.add(makeRedCross(2.76, 3.1, 0, Math.PI / 2));
+    const pharmRoofCross = makeCross(-0.6, 4.35, 0, Math.PI / 4, mats.pharmGreen);
+    const pharmFrontCross = makeCross(2.48, 2.75, 0, Math.PI / 2, mats.hospRed);
 
-    // Red & White Striped Entrance Canopy
-    const hospCanopy = new THREE.Mesh(new RoundedBoxGeometry(1.8, 0.16, 2.4, 2, 0.04), mats.awningRed);
-    hospCanopy.position.set(3.4, 1.8, 0);
-    hospCanopy.rotation.z = -0.22;
-    const hospDoor = new THREE.Mesh(new RoundedBoxGeometry(0.08, 1.5, 1.4, 2, 0.02), mats.villaGlass);
-    hospDoor.position.set(2.72, 0.85, 0);
-    hospGroup.add(hospCanopy, hospDoor);
+    // 3D Giant Capsule Pill Sculpture on Roof
+    const pillGroup = new THREE.Group();
+    const pillHalf1 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.65, 18), mats.hospRed);
+    pillHalf1.position.y = 0.32;
+    const pillHalf2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.65, 18), mats.villaTrim);
+    pillHalf2.position.y = -0.32;
+    pillGroup.add(pillHalf1, pillHalf2);
+    pillGroup.rotation.z = 0.7;
+    pillGroup.position.set(0.8, 4.25, 0.9);
 
-    // Rooftop AC / HVAC Utility Unit
-    const hvac = new THREE.Mesh(new RoundedBoxGeometry(1.6, 0.6, 1.4, 2, 0.05), mats.hospDark);
-    hvac.position.set(-0.6, 4.35, 0);
-    hospGroup.add(hvac);
+    const pharmGlass = new THREE.Mesh(new RoundedBoxGeometry(0.08, 1.85, 3.5, 2, 0.02), mats.villaGlass);
+    pharmGlass.position.set(2.44, 1.25, 0);
+    const pharmAwning = new THREE.Mesh(new RoundedBoxGeometry(1.4, 0.14, 4.0, 2, 0.04), mats.pharmMint);
+    pharmAwning.position.set(2.95, 2.25, 0);
+    pharmAwning.rotation.z = -0.22;
 
-    // Doctor / Nurse Character outside Hospital
-    const doctorGroup = new THREE.Group();
-    const docLegs = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.38, 12), mats.clothesNavy);
-    docLegs.position.y = 0.19;
-    const docCoat = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.44, 0.22, 2, 0.04), mats.clothesWhite);
-    docCoat.position.y = 0.56;
-    const docHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 14), mats.skinTone);
-    docHead.position.y = 0.88;
-    doctorGroup.add(docLegs, docCoat, docHead);
-    doctorGroup.position.set(-10.5, 0.14, 8.2);
-    diorama.add(doctorGroup);
-
-    // ========================================================
-    // 5. MODERN 24/7 PHARMACY (MIDDLE LEFT)
-    // ========================================================
-    const pharmGroup = new THREE.Group();
-    pharmGroup.position.set(-12.2, 0, -6.5);
-    diorama.add(pharmGroup);
-
-    // Pharmacy Building (Mint & Clean White)
-    const pharmBody = new THREE.Mesh(new RoundedBoxGeometry(5.2, 3.2, 5.0, 4, 0.14), mats.pharmLight);
-    pharmBody.position.set(0, 1.7, 0);
-    pharmBody.castShadow = true;
-    pharmGroup.add(pharmBody);
-
-    // Mint Green Parapet & Sign Fascia
-    const pharmFascia = new THREE.Mesh(new RoundedBoxGeometry(5.3, 0.5, 5.1, 3, 0.1), mats.pharmMint);
-    pharmFascia.position.set(0, 3.4, 0);
-    pharmGroup.add(pharmFascia);
-
-    // 3D Green Cross Mounted on Roof & Facade
-    const makeGreenCross = (x, y, z, rotY = 0) => {
-      const g = new THREE.Group();
-      const p1 = new THREE.Mesh(new RoundedBoxGeometry(1.2, 0.4, 0.14, 2, 0.04), mats.pharmGreen);
-      const p2 = new THREE.Mesh(new RoundedBoxGeometry(0.4, 1.2, 0.14, 2, 0.04), mats.pharmGreen);
-      g.add(p1, p2);
-      g.position.set(x, y, z);
-      g.rotation.y = rotY;
-      return g;
-    };
-    pharmGroup.add(makeGreenCross(2.68, 2.6, 0, Math.PI / 2));
-    pharmGroup.add(makeGreenCross(0, 4.2, 0, 0));
-
-    // Transparent Glass Display with Medicine Boxes
-    const pharmGlass = new THREE.Mesh(new RoundedBoxGeometry(0.08, 1.8, 3.6, 2, 0.02), mats.villaGlass);
-    pharmGlass.position.set(2.64, 1.25, 0);
-    pharmGroup.add(pharmGlass);
-
-    // Shelves with colored medicine boxes inside
-    for (let sy = 0.7; sy <= 2.0; sy += 0.4) {
-      const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.05, 3.2), mats.villaTrim);
-      shelf.position.set(2.35, sy, 0);
+    pharmGroup.add(pharmBody, pharmFascia, pharmRoofCross, pharmFrontCross, pillGroup, pharmGlass, pharmAwning);
+    for (let sy = 0.72; sy <= 1.8; sy += 0.45) {
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.05, 3.1), mats.villaTrim);
+      shelf.position.set(2.15, sy, 0);
       pharmGroup.add(shelf);
       for (let sz = -1.2; sz <= 1.2; sz += 0.55) {
         const medBox = new THREE.Mesh(
-          new RoundedBoxGeometry(0.2, 0.18, 0.22, 2, 0.02),
-          Math.random() > 0.5 ? mats.hospBlue : mats.hospRed
+          new RoundedBoxGeometry(0.2, 0.2, 0.22, 2, 0.02),
+          sz > 0 ? mats.hospBlue : mats.pharmGreen
         );
-        medBox.position.set(2.35, sy + 0.11, sz);
+        medBox.position.set(2.15, sy + 0.13, sz);
         pharmGroup.add(medBox);
       }
     }
+    registerShopBuilding(pharmGroup, "pharmacy");
 
     // ========================================================
-    // 6. APEX AUTO & MOTORCYCLE SERVICE (BACK CORNER WORKSHOP)
+    // 6. SERVICES HUB (WEST-SOUTH TECH, REPAIR & WIFI CENTER)
     // ========================================================
-    const autoGroup = new THREE.Group();
-    autoGroup.position.set(0, 0, -13.6);
-    diorama.add(autoGroup);
+    const servGroup = new THREE.Group();
+    servGroup.position.set(-13.4, 0, 5.8);
 
-    // Main Workshop Garage Structure
-    const autoBody = new THREE.Mesh(new RoundedBoxGeometry(12.4, 4.4, 5.6, 4, 0.16), mats.autoGray);
-    autoBody.position.set(0, 2.3, 0);
-    autoBody.castShadow = true;
-    autoGroup.add(autoBody);
+    const servBody = new THREE.Mesh(new RoundedBoxGeometry(5.0, 3.6, 5.2, 4, 0.15), mats.servSlate);
+    servBody.position.set(0, 1.9, 0);
+    servBody.castShadow = true;
+    const servParapet = new THREE.Mesh(new RoundedBoxGeometry(5.2, 0.46, 5.4, 3, 0.1), mats.servIndigo);
+    servParapet.position.set(0, 3.85, 0);
+    const servCanopy = new THREE.Mesh(new RoundedBoxGeometry(1.6, 0.16, 3.6, 2, 0.04), mats.servIndigo);
+    servCanopy.position.set(3.0, 2.25, 0);
+    servCanopy.rotation.z = -0.22;
 
-    // Dark Corrugated Roof with soft bevel
-    const autoRoof = new THREE.Mesh(new RoundedBoxGeometry(12.8, 0.35, 6.0, 3, 0.08), mats.autoDark);
-    autoRoof.position.set(0, 4.6, 0);
-    autoGroup.add(autoRoof);
+    // Rooftop AC Fan Unit + WiFi Dish
+    const acUnit = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.85, 1.1, 2, 0.06), mats.metalPlate);
+    acUnit.position.set(-0.8, 4.45, -0.9);
+    const acFan = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 18), mats.autoDark);
+    acFan.rotation.x = Math.PI / 2;
+    acFan.position.set(-0.8, 4.45, -0.32);
 
-    // Red Marquee Sign: "Auto & Bike Service"
-    const autoSign = new THREE.Mesh(new RoundedBoxGeometry(10.8, 0.85, 0.16, 2, 0.04), mats.autoRed);
-    autoSign.position.set(0, 4.0, 2.85);
-    autoGroup.add(autoSign);
+    const wifiDish = new THREE.Mesh(new THREE.ConeGeometry(0.7, 0.35, 20), mats.villaTrim);
+    wifiDish.position.set(1.1, 4.45, 0.9);
+    wifiDish.rotation.x = -0.6;
+    const wifiMast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.7, 12), mats.metalPlate);
+    wifiMast.position.set(1.1, 4.2, 0.9);
 
-    // 2 Open Service Bays
-    const bay1 = new THREE.Mesh(new RoundedBoxGeometry(3.6, 3.0, 0.2, 2, 0.05), mats.autoDark);
-    bay1.position.set(-3.2, 1.6, 2.8);
-    const bay2 = new THREE.Mesh(new RoundedBoxGeometry(3.6, 3.0, 0.2, 2, 0.05), mats.autoDark);
-    bay2.position.set(3.2, 1.6, 2.8);
-    autoGroup.add(bay1, bay2);
+    // Facade Silver Wrench Emblem & Display TV/Laptop Window
+    const servWrench = new THREE.Mesh(new RoundedBoxGeometry(0.16, 1.25, 0.32, 2, 0.05), mats.servCyan);
+    servWrench.position.set(2.58, 2.95, 0);
+    servWrench.rotation.x = 0.55;
+    const servGlass = new THREE.Mesh(new RoundedBoxGeometry(0.08, 1.75, 3.4, 2, 0.02), mats.villaGlass);
+    servGlass.position.set(2.54, 1.2, 0);
 
-    // Bay 1: Hydraulic Car Lift raising vehicle into air
-    const liftCol1 = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.4, 16), mats.metalPlate);
-    liftCol1.position.set(-4.4, 1.25, 3.4);
-    const liftCol2 = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2.4, 16), mats.metalPlate);
-    liftCol2.position.set(-2.0, 1.25, 3.4);
-    const liftPlat = new THREE.Mesh(new RoundedBoxGeometry(2.4, 0.1, 3.0, 2, 0.04), mats.metalPlate);
-    liftPlat.position.set(-3.2, 2.0, 3.4);
-    const elevatedCar = new THREE.Mesh(new RoundedBoxGeometry(1.6, 0.8, 2.8, 4, 0.16), mats.carBlue);
-    elevatedCar.position.set(-3.2, 2.5, 3.4);
-    elevatedCar.castShadow = true;
-    autoGroup.add(liftCol1, liftCol2, liftPlat, elevatedCar);
+    // Exterior Tool Chest + Technician Ladder + Technician
+    const toolChest = new THREE.Mesh(new RoundedBoxGeometry(0.85, 0.95, 0.75, 2, 0.04), mats.autoRed);
+    toolChest.position.set(3.0, 0.62, 1.8);
+    const techTorso = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.44, 0.22, 2, 0.04), mats.servIndigo);
+    techTorso.position.set(3.1, 0.56, -1.6);
+    const techHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 14), mats.skinTone);
+    techHead.position.set(3.1, 0.9, -1.6);
 
-    // Bay 2: Motorcycle Tuning & Mechanic Workstation
-    const bikeBench = new THREE.Mesh(new RoundedBoxGeometry(0.45, 0.65, 1.6, 2, 0.06), mats.carRed);
-    bikeBench.position.set(3.2, 0.6, 3.4);
-    const bw1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 16), mats.wheelRubber);
-    bw1.rotation.z = Math.PI / 2;
-    bw1.position.set(3.2, 0.24, 2.6);
-    const bw2 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 16), mats.wheelRubber);
-    bw2.rotation.z = Math.PI / 2;
-    bw2.position.set(3.2, 0.24, 4.2);
-    autoGroup.add(bikeBench, bw1, bw2);
-
-    // Master Mechanic Figure in Blue Overalls
-    const mechTorso = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.44, 0.22, 2, 0.04), mats.clothesNavy);
-    mechTorso.position.set(2.2, 0.55, 3.4);
-    const mechHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 14), mats.skinTone);
-    mechHead.position.set(2.2, 0.88, 3.4);
-    autoGroup.add(mechTorso, mechHead);
-
-    // Tire Stacks & Red Oil Barrels
-    for (let ty = 0.25; ty <= 1.0; ty += 0.26) {
-      const tire = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.12, 12, 20), mats.wheelRubber);
-      tire.rotation.x = Math.PI / 2;
-      tire.position.set(5.0, ty, 3.6);
-      autoGroup.add(tire);
-    }
-    const barrelRed = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.85, 20), mats.autoRed);
-    barrelRed.position.set(0.6, 0.5, 3.4);
-    const barrelYellow = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.85, 20), mats.autoYellow);
-    barrelYellow.position.set(1.3, 0.5, 3.1);
-    autoGroup.add(barrelRed, barrelYellow);
+    servGroup.add(
+      servBody, servParapet, servCanopy, acUnit, acFan, wifiDish, wifiMast,
+      servWrench, servGlass, toolChest, techTorso, techHead
+    );
+    registerShopBuilding(servGroup, "services");
 
     // ========================================================
-    // 7. BAZAAR & GROCERY SHOP (MIDDLE RIGHT PRODUCE MARKET)
+    // 7. HOME ITEMS (EAST-NORTH APPLIANCES & ESSENTIALS MART)
     // ========================================================
-    const bazaarGroup = new THREE.Group();
-    bazaarGroup.position.set(12.6, 0, -6.5);
-    diorama.add(bazaarGroup);
+    const homeItemsGroup = new THREE.Group();
+    homeItemsGroup.position.set(13.4, 0, -6.2);
 
-    // Market Pavilion Structure
-    const marketBuilding = new THREE.Mesh(new RoundedBoxGeometry(4.8, 3.2, 7.2, 4, 0.14), mats.villaWall);
-    marketBuilding.position.set(0, 1.7, 0);
-    marketBuilding.castShadow = true;
-    bazaarGroup.add(marketBuilding);
+    const homeItemsBody = new THREE.Mesh(new RoundedBoxGeometry(4.8, 3.3, 5.6, 4, 0.14), mats.homeCream);
+    homeItemsBody.position.set(0, 1.75, 0);
+    homeItemsBody.castShadow = true;
+    const homeItemsFascia = new THREE.Mesh(new RoundedBoxGeometry(5.0, 0.48, 5.8, 3, 0.1), mats.homeTeal);
+    homeItemsFascia.position.set(0, 3.48, 0);
 
-    // Striped Tiered Awnings (Green/White, Red/White, Blue/White)
-    const makeAwning = (az, mat) => {
-      const awn = new THREE.Mesh(new RoundedBoxGeometry(1.6, 0.16, 2.2, 2, 0.04), mat);
-      awn.position.set(-2.6, 2.4, az);
-      awn.rotation.z = 0.26;
-      bazaarGroup.add(awn);
+    // Tiered Awnings
+    [
+      [-1.7, mats.awningGreen],
+      [0, mats.homeTeal],
+      [1.7, mats.awningBlue],
+    ].forEach(([az, mat]) => {
+      const awn = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.14, 1.75, 2, 0.04), mat);
+      awn.position.set(-2.65, 2.35, az);
+      awn.rotation.z = 0.24;
+      homeItemsGroup.add(awn);
+    });
+
+    // Mini 3D Refrigerator + Smart TV + Rice Cooker Outside Display
+    const miniFridge = new THREE.Mesh(new RoundedBoxGeometry(0.65, 1.45, 0.65, 2, 0.06), mats.metalPlate);
+    miniFridge.position.set(-2.95, 0.85, -1.6);
+    const miniTVScreen = new THREE.Mesh(new RoundedBoxGeometry(0.12, 0.85, 1.45, 2, 0.03), mats.autoDark);
+    miniTVScreen.position.set(-2.9, 1.15, 0.1);
+    const miniTVStand = new THREE.Mesh(new RoundedBoxGeometry(0.55, 0.55, 1.35, 2, 0.04), mats.crateWood);
+    miniTVStand.position.set(-2.9, 0.42, 0.1);
+    const miniCooker = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.4, 18), mats.hospRed);
+    miniCooker.position.set(-2.9, 0.88, 1.5);
+    const cookerStand = new THREE.Mesh(new RoundedBoxGeometry(0.65, 0.55, 0.8, 2, 0.04), mats.crateWood);
+    cookerStand.position.set(-2.9, 0.42, 1.5);
+
+    // Rooftop Giant Home Appliance Cube
+    const roofBox = new THREE.Mesh(new RoundedBoxGeometry(1.3, 0.9, 1.6, 3, 0.08), mats.homeTeal);
+    roofBox.position.set(0, 4.15, 0);
+
+    homeItemsGroup.add(
+      homeItemsBody, homeItemsFascia, miniFridge, miniTVScreen,
+      miniTVStand, miniCooker, cookerStand, roofBox
+    );
+    registerShopBuilding(homeItemsGroup, "home-items");
+
+    // ========================================================
+    // 8. DRESS BOUTIQUE (EAST-SOUTH FASHION STUDIO)
+    // ========================================================
+    const dressGroup = new THREE.Group();
+    dressGroup.position.set(13.4, 0, 4.8);
+
+    const dressBody = new THREE.Mesh(new RoundedBoxGeometry(4.6, 3.4, 4.8, 4, 0.16), mats.dressBlush);
+    dressBody.position.set(0, 1.8, 0);
+    dressBody.castShadow = true;
+    const dressParapet = new THREE.Mesh(new RoundedBoxGeometry(4.8, 0.45, 5.0, 3, 0.1), mats.dressPink);
+    dressParapet.position.set(0, 3.6, 0);
+    const dressCanopy = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.16, 4.0, 2, 0.04), mats.dressPink);
+    dressCanopy.position.set(-2.6, 2.35, 0);
+    dressCanopy.rotation.z = 0.24;
+
+    // Couture Rooftop Dress Mannequin Crown Emblem
+    const roofSkirt = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.25, 20), mats.dressPink);
+    roofSkirt.position.set(0, 4.45, 0);
+    const roofBodice = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.22, 0.6, 16), mats.dressGold);
+    roofBodice.position.set(0, 5.2, 0);
+
+    // Storefront Boutique Glass Window with 2 Styled Fashion Mannequins
+    const dressWindow = new THREE.Mesh(new RoundedBoxGeometry(0.1, 2.0, 3.6, 2, 0.02), mats.villaGlass);
+    dressWindow.position.set(-2.34, 1.25, 0);
+    const makeMannequin = (mz, skirtMat) => {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.18, 16), mats.dressGold);
+      base.position.y = 0.2;
+      const gown = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.95, 18), skirtMat);
+      gown.position.y = 0.8;
+      const top = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), mats.skinTone);
+      top.position.y = 1.4;
+      g.add(base, gown, top);
+      g.position.set(-2.75, 0.14, mz);
+      return g;
     };
-    makeAwning(-2.3, mats.awningGreen);
-    makeAwning(0, mats.awningRed);
-    makeAwning(2.3, mats.awningBlue);
-
-    // Tiered Fruit & Vegetable Crates Outside
-    const addFruitCrate = (cx, cz, fruitColor) => {
-      const crate = new THREE.Mesh(new RoundedBoxGeometry(0.75, 0.28, 0.65, 2, 0.04), mats.crateWood);
-      crate.position.set(cx, 0.42, cz);
-      const fruits = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), fruitColor);
-      fruits.position.set(cx, 0.62, cz);
-      bazaarGroup.add(crate, fruits);
-    };
-    addFruitCrate(-3.2, -2.6, mats.fruitOrange);
-    addFruitCrate(-3.2, -1.7, mats.fruitRed);
-    addFruitCrate(-3.2, -0.8, mats.fruitGreen);
-    addFruitCrate(-3.2, 0.1, mats.fruitYellow);
-    addFruitCrate(-3.2, 1.0, mats.fruitPurple);
-    addFruitCrate(-3.2, 1.9, mats.fruitGreen);
-    addFruitCrate(-3.2, 2.8, mats.fruitRed);
-
-    // Shopper Figure Browsing Market
-    const shopperGroup = new THREE.Group();
-    const shopTorso = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.44, 0.2, 2, 0.04), mats.clothesYellow);
-    shopTorso.position.y = 0.54;
-    const shopHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 14), mats.skinTone);
-    shopHead.position.y = 0.88;
-    shopperGroup.add(shopTorso, shopHead);
-    shopperGroup.position.set(-4.0, 0.12, 0.2);
-    bazaarGroup.add(shopperGroup);
+    dressGroup.add(
+      dressBody, dressParapet, dressCanopy, roofSkirt, roofBodice, dressWindow,
+      makeMannequin(-1.1, mats.awningRed),
+      makeMannequin(1.1, mats.awningBlue)
+    );
+    registerShopBuilding(dressGroup, "dress");
 
     // ========================================================
-    // 8. SMARTSPARKS LAUNDRY & YELLOW CHAI KIOSK (RIGHT FRONT MIDDLE)
-    // ========================================================
-    const laundryGroup = new THREE.Group();
-    laundryGroup.position.set(12.4, 0, 4.0);
-    diorama.add(laundryGroup);
-
-    // Modern Blue Laundromat
-    const laundryBody = new THREE.Mesh(new RoundedBoxGeometry(4.4, 3.0, 3.8, 4, 0.14), mats.laundryCyan);
-    laundryBody.position.set(0, 1.6, 0);
-    laundryBody.castShadow = true;
-    laundryGroup.add(laundryBody);
-
-    // Front Glass Window with 3 Washing Machine Doors
-    const laundryGlass = new THREE.Mesh(new RoundedBoxGeometry(0.1, 1.8, 3.2, 2, 0.02), mats.villaGlass);
-    laundryGlass.position.set(-2.26, 1.3, 0);
-    laundryGroup.add(laundryGlass);
-
-    for (let wz = -0.95; wz <= 0.95; wz += 0.95) {
-      const washer = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.12, 20), mats.metalPlate);
-      washer.rotation.z = Math.PI / 2;
-      washer.position.set(-2.28, 1.1, wz);
-      laundryGroup.add(washer);
-    }
-
-    // Yellow Chai / Street Snack Kiosk
-    const chaiKiosk = new THREE.Mesh(new RoundedBoxGeometry(2.2, 2.1, 2.0, 3, 0.1), mats.awningYellow);
-    chaiKiosk.position.set(-0.6, 1.15, -2.8);
-    chaiKiosk.castShadow = true;
-    const chaiCounter = new THREE.Mesh(new RoundedBoxGeometry(0.4, 0.8, 1.8, 2, 0.04), mats.crateWood);
-    chaiCounter.position.set(-1.8, 0.55, -2.8);
-    laundryGroup.add(chaiKiosk, chaiCounter);
-
-    // ========================================================
-    // 9. THE TERRACE CAFE & RESTAURANT (FRONT RIGHT CORNER)
+    // 9. RESTAURANT (SOUTH-EAST BISTRO & OUTDOOR PATIO)
     // ========================================================
     const restGroup = new THREE.Group();
-    restGroup.position.set(12.2, 0, 11.8);
-    diorama.add(restGroup);
+    restGroup.position.set(12.2, 0, 12.8);
 
-    // Terracotta Bistro Building
-    const restBuilding = new THREE.Mesh(new RoundedBoxGeometry(4.8, 3.4, 4.6, 4, 0.14), mats.restTerracotta);
-    restBuilding.position.set(0, 1.8, 0);
+    const restBuilding = new THREE.Mesh(new RoundedBoxGeometry(4.6, 3.3, 4.4, 4, 0.14), mats.restTerracotta);
+    restBuilding.position.set(0, 1.75, 0);
     restBuilding.castShadow = true;
-    restGroup.add(restBuilding);
-
-    // Green & White Striped Canopy
-    const restCanopy = new THREE.Mesh(new RoundedBoxGeometry(1.8, 0.18, 4.4, 2, 0.04), mats.awningGreen);
-    restCanopy.position.set(-2.6, 2.4, 0);
+    const restCanopy = new THREE.Mesh(new RoundedBoxGeometry(1.6, 0.16, 4.2, 2, 0.04), mats.awningGreen);
+    restCanopy.position.set(-2.5, 2.3, 0);
     restCanopy.rotation.z = 0.24;
-    restGroup.add(restCanopy);
 
-    // Outdoor Dining Patio with 2 Tables, Umbrellas & Seated Customers
+    // Rooftop 3D Giant Coffee Mug + Saucer Sign
+    const saucer = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.75, 0.14, 24), mats.villaTrim);
+    saucer.position.set(0, 3.48, 0);
+    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.45, 0.85, 22), mats.villaTrim);
+    mug.position.set(0, 3.95, 0);
+    const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 12, 18), mats.villaTrim);
+    mugHandle.position.set(0.62, 3.95, 0);
+
+    restGroup.add(restBuilding, restCanopy, saucer, mug, mugHandle);
+
     const makeDinerTable = (tx, tz, umbrellaMat) => {
       const tableGroup = new THREE.Group();
-      // Table
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.65, 14), mats.villaFence);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.65, 14), mats.furnWalnut);
       pole.position.set(tx, 0.42, tz);
-      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 20), mats.villaTrim);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 20), mats.villaTrim);
       top.position.set(tx, 0.75, tz);
-
-      // Umbrella
-      const uPole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 14), mats.villaTrim);
-      uPole.position.set(tx, 1.2, tz);
-      const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.6, 20), umbrellaMat);
-      canopy.position.set(tx, 2.3, tz);
-
-      // 2 Chairs
-      const c1 = new THREE.Mesh(new RoundedBoxGeometry(0.35, 0.4, 0.35, 2, 0.04), mats.villaFence);
-      c1.position.set(tx - 0.6, 0.28, tz);
-      const c2 = new THREE.Mesh(new RoundedBoxGeometry(0.35, 0.4, 0.35, 2, 0.04), mats.villaFence);
-      c2.position.set(tx + 0.6, 0.28, tz);
-
-      // Seated Customer Figures
-      const diner1 = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.35, 0.2, 2, 0.04), mats.clothesRed);
-      diner1.position.set(tx - 0.6, 0.55, tz);
-      const dHead1 = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), mats.skinTone);
-      dHead1.position.set(tx - 0.6, 0.8, tz);
-
-      const diner2 = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.35, 0.2, 2, 0.04), mats.clothesGreen);
-      diner2.position.set(tx + 0.6, 0.55, tz);
-      const dHead2 = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), mats.skinToneAlt);
-      dHead2.position.set(tx + 0.6, 0.8, tz);
-
-      tableGroup.add(pole, top, uPole, canopy, c1, c2, diner1, dHead1, diner2, dHead2);
+      const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.05, 0.55, 20), umbrellaMat);
+      canopy.position.set(tx, 2.15, tz);
+      const uPole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.0, 14), mats.villaTrim);
+      uPole.position.set(tx, 1.15, tz);
+      const d1 = new THREE.Mesh(new RoundedBoxGeometry(0.26, 0.34, 0.2, 2, 0.04), mats.clothesRed);
+      d1.position.set(tx - 0.55, 0.5, tz);
+      const h1 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), mats.skinTone);
+      h1.position.set(tx - 0.55, 0.76, tz);
+      tableGroup.add(pole, top, uPole, canopy, d1, h1);
       restGroup.add(tableGroup);
     };
-
-    makeDinerTable(-3.6, -1.4, mats.awningGreen);
-    makeDinerTable(-3.6, 1.4, mats.restTerracotta);
-
-    // Stone Tiered Water Fountain
-    const fountain = new THREE.Group();
-    const fBase = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.4, 0.35, 24), mats.plazaPave);
-    fBase.position.y = 0.2;
-    const fWater = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.36, 24), mats.fountainWater);
-    fWater.position.y = 0.22;
-    const fCenter = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 0.8, 16), mats.villaTrim);
-    fCenter.position.y = 0.6;
-    fountain.add(fBase, fWater, fCenter);
-    fountain.position.set(-1.4, 0.12, 3.2);
-    restGroup.add(fountain);
+    // Patio positioned safely in South-East plaza away from loop road
+    makeDinerTable(-3.4, -1.0, mats.awningGreen);
+    makeDinerTable(-3.4, 1.3, mats.restTerracotta);
+    registerShopBuilding(restGroup, "restaurant");
 
     // ========================================================
-    // 10. OVERHEAD UTILITY POLES & TELEPHONE WIRES (LIKE VIDEO)
+    // 10. FURNITURE SHOWROOM (NEW SHOP IN FRONT SOUTH-CENTER GAP!)
+    // ========================================================
+    const furnGroup = new THREE.Group();
+    furnGroup.position.set(2.2, 0, 13.4);
+
+    const furnBody = new THREE.Mesh(new RoundedBoxGeometry(5.6, 3.2, 4.6, 4, 0.14), mats.furnCream);
+    furnBody.position.set(0, 1.7, 0);
+    furnBody.castShadow = true;
+    const furnRoof = new THREE.Mesh(new RoundedBoxGeometry(5.8, 0.42, 4.8, 3, 0.08), mats.furnWalnut);
+    furnRoof.position.set(0, 3.45, 0);
+    const furnFascia = new THREE.Mesh(new RoundedBoxGeometry(4.6, 0.55, 0.15, 2, 0.04), mats.furnOak);
+    furnFascia.position.set(0, 2.95, -2.35);
+
+    // Front Glass Showcase Facing North (-Z toward loop road)
+    const furnGlass = new THREE.Mesh(new RoundedBoxGeometry(4.4, 1.85, 0.08, 2, 0.02), mats.villaGlass);
+    furnGlass.position.set(0, 1.15, -2.32);
+
+    // Rooftop 3D Wooden Lounge Sofa/Chair Sculpture
+    const roofSofaBase = new THREE.Mesh(new RoundedBoxGeometry(1.7, 0.4, 0.9, 2, 0.06), mats.furnSofa);
+    roofSofaBase.position.set(0, 3.88, 0);
+    const roofSofaBack = new THREE.Mesh(new RoundedBoxGeometry(1.7, 0.65, 0.22, 2, 0.06), mats.furnSofa);
+    roofSofaBack.position.set(0, 4.25, 0.35);
+    const roofArmL = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.55, 0.9, 2, 0.04), mats.furnWalnut);
+    roofArmL.position.set(-0.75, 4.05, 0);
+    const roofArmR = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.55, 0.9, 2, 0.04), mats.furnWalnut);
+    roofArmR.position.set(0.75, 4.05, 0);
+
+    // Outdoor Showroom Wooden Deck Displaying Mini Table, Chairs & Sofa
+    const deckSofa = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.42, 0.72, 2, 0.06), mats.furnSofa);
+    deckSofa.position.set(-1.3, 0.4, -2.85);
+    const deckTableTop = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.1, 0.75, 2, 0.03), mats.furnWalnut);
+    deckTableTop.position.set(1.2, 0.65, -2.85);
+    const deckTableLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.5, 12), mats.furnWalnut);
+    deckTableLeg.position.set(1.2, 0.35, -2.85);
+
+    furnGroup.add(
+      furnBody, furnRoof, furnFascia, furnGlass,
+      roofSofaBase, roofSofaBack, roofArmL, roofArmR,
+      deckSofa, deckTableTop, deckTableLeg
+    );
+    registerShopBuilding(furnGroup, "furniture");
+
+    // ========================================================
+    // 11. OTHERS VARIETY BAZAAR (NEW SHOP IN SOUTH-WEST GAP!)
+    // ========================================================
+    const othersGroup = new THREE.Group();
+    othersGroup.position.set(-7.0, 0, 13.4);
+
+    const othersBody = new THREE.Mesh(new RoundedBoxGeometry(5.0, 3.1, 4.5, 4, 0.14), mats.othersLavender);
+    othersBody.position.set(0, 1.65, 0);
+    othersBody.castShadow = true;
+    const othersRoof = new THREE.Mesh(new RoundedBoxGeometry(5.2, 0.45, 4.7, 3, 0.08), mats.othersPurple);
+    othersRoof.position.set(0, 3.35, 0);
+    const othersCanopy = new THREE.Mesh(new RoundedBoxGeometry(4.4, 0.16, 1.4, 2, 0.04), mats.autoYellow);
+    othersCanopy.position.set(0, 2.25, -2.55);
+    othersCanopy.rotation.x = -0.24;
+
+    // Rooftop 3D Gift Cube + Golden Ribbon Emblem (Variety / Lifestyle "Others")
+    const giftCube = new THREE.Mesh(new RoundedBoxGeometry(1.25, 1.05, 1.25, 3, 0.08), mats.othersPurple);
+    giftCube.position.set(0, 4.1, 0);
+    const ribbon1 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.1, 0.22), mats.dressGold);
+    ribbon1.position.set(0, 4.1, 0);
+    const ribbon2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.1, 1.3), mats.dressGold);
+    ribbon2.position.set(0, 4.1, 0);
+
+    // Outdoor Display Booths: Smartphone/Tech Kiosk + Book/Gift Stand + Pet Corner
+    const kioskBase = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.72, 0.65, 2, 0.04), mats.crateWood);
+    kioskBase.position.set(-1.3, 0.48, -2.7);
+    const displayLaptop = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.34, 0.06, 2, 0.02), mats.hospBlue);
+    displayLaptop.position.set(-1.3, 1.0, -2.7);
+    const petHouse = new THREE.Mesh(new RoundedBoxGeometry(0.95, 0.85, 0.8, 2, 0.06), mats.awningRed);
+    petHouse.position.set(1.2, 0.54, -2.7);
+
+    othersGroup.add(
+      othersBody, othersRoof, othersCanopy, giftCube, ribbon1, ribbon2,
+      kioskBase, displayLaptop, petHouse
+    );
+    registerShopBuilding(othersGroup, "others");
+
+    // ========================================================
+    // 12. UTILITY POLES, STREETLAMPS & TREES
     // ========================================================
     const utilityGroup = new THREE.Group();
     diorama.add(utilityGroup);
 
     const polePositions = [
-      [-10.8, -10.8],
-      [10.8, -10.8],
-      [10.8, 10.8],
-      [-10.8, 10.8],
+      [-10.6, -10.6],
+      [10.6, -10.6],
+      [10.6, 10.6],
+      [-10.6, 10.6],
     ];
-
     const poleTops = [];
-
     polePositions.forEach(([px, pz]) => {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 4.4, 16), mats.poleWood);
       pole.position.set(px, 2.2, pz);
       pole.castShadow = true;
-
       const arm = new THREE.Mesh(new RoundedBoxGeometry(0.9, 0.08, 0.08, 2, 0.02), mats.poleWood);
       arm.position.set(px, 4.2, pz);
       utilityGroup.add(pole, arm);
-
       poleTops.push(new THREE.Vector3(px, 4.2, pz));
     });
 
-    // Hanging Catenary Overhead Wires
     for (let i = 0; i < poleTops.length; i++) {
       const p1 = poleTops[i];
       const p2 = poleTops[(i + 1) % poleTops.length];
       const mid = p1.clone().lerp(p2, 0.5);
-      mid.y -= 0.35; // graceful catenary sag
-
+      mid.y -= 0.35;
       const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
       const wireGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(24));
-      const wire = new THREE.Line(wireGeo, mats.wireMat);
-      utilityGroup.add(wire);
+      utilityGroup.add(new THREE.Line(wireGeo, mats.wireMat));
     }
 
-    // Modern Curved Streetlamps
     const makeStreetlamp = (lx, lz) => {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.8, 16), mats.lampMetal);
       pole.position.set(lx, 1.9, lz);
@@ -1005,18 +1350,13 @@ export default function Hero3DIsland() {
       bulb.position.set(lx + 0.65, 3.65, lz);
       utilityGroup.add(pole, arm, bulb);
     };
-
     makeStreetlamp(-8.6, -8.6);
     makeStreetlamp(8.6, -8.6);
     makeStreetlamp(-8.6, 8.6);
     makeStreetlamp(8.6, 8.6);
 
-    // ========================================================
-    // 11. PUFFY ORGANIC CLAY TREES (SMOOTH MULTI-SPHERE CLUSTERS)
-    // ========================================================
     const natureGroup = new THREE.Group();
     diorama.add(natureGroup);
-
     const makePuffyClayTree = (tx, tz, scale = 1.0, leafMat = mats.leafMid) => {
       const tree = new THREE.Group();
       const trunk = new THREE.Mesh(
@@ -1025,341 +1365,165 @@ export default function Hero3DIsland() {
       );
       trunk.position.y = 0.8 * scale;
       trunk.castShadow = true;
-
-      // Organic multi-sphere puffy cloud foliage (smooth clusters)
-      const f1 = new THREE.Mesh(new THREE.SphereGeometry(1.15 * scale, 24, 20), leafMat);
+      const f1 = new THREE.Mesh(new THREE.SphereGeometry(1.15 * scale, 22, 18), leafMat);
       f1.position.y = 1.7 * scale;
       f1.castShadow = true;
-      const f2 = new THREE.Mesh(new THREE.SphereGeometry(0.9 * scale, 22, 18), mats.leafLight);
-      f2.position.set(0.2 * scale, 2.4 * scale, 0);
-      f2.castShadow = true;
-
+      const f2 = new THREE.Mesh(new THREE.SphereGeometry(0.88 * scale, 20, 16), mats.leafLight);
+      f2.position.set(0.2 * scale, 2.38 * scale, 0);
       tree.add(trunk, f1, f2);
       tree.position.set(tx, 0.1, tz);
       natureGroup.add(tree);
       return tree;
     };
-
-    const trees = [
-      makePuffyClayTree(-15.0, 15.0, 1.35, mats.leafDark),
-      makePuffyClayTree(-15.2, 0, 1.15, mats.leafMid),
-      makePuffyClayTree(-15.0, -15.0, 1.4, mats.leafLight),
-      makePuffyClayTree(15.0, -15.0, 1.35, mats.leafDark),
-      makePuffyClayTree(15.2, 0, 1.25, mats.leafMid),
-      makePuffyClayTree(15.0, 15.0, 1.4, mats.leafLight),
-      makePuffyClayTree(-7.5, -15.2, 1.1, mats.leafDark),
-      makePuffyClayTree(7.5, -15.2, 1.2, mats.leafMid),
-      makePuffyClayTree(-15.2, -7.5, 1.15, mats.leafLight),
+    animatedRefs.current.trees = [
+      makePuffyClayTree(-15.2, 14.8, 1.35, mats.leafDark),
+      makePuffyClayTree(-15.6, -0.2, 1.15, mats.leafMid),
+      makePuffyClayTree(-15.0, -14.8, 1.4, mats.leafLight),
+      makePuffyClayTree(15.0, -14.8, 1.35, mats.leafDark),
+      makePuffyClayTree(15.6, -0.8, 1.2, mats.leafMid),
+      makePuffyClayTree(15.8, 14.8, 1.35, mats.leafLight),
+      makePuffyClayTree(-9.2, -15.2, 1.15, mats.leafDark),
+      makePuffyClayTree(7.4, -15.2, 1.2, mats.leafMid),
     ];
-    animatedRefs.current.trees = trees;
 
     // ========================================================
-    // 12. DYNAMIC TRAFFIC FLEET INCLUDING MOVING AMBULANCE & CYCLIST
+    // 13. DYNAMIC TRAFFIC FLEET
     // ========================================================
     const vehicleGroup = new THREE.Group();
     diorama.add(vehicleGroup);
 
-    // Car Factory: Smooth Aerodynamic Clay Sedan
     const createSedan = (bodyMat) => {
       const car = new THREE.Group();
       const body = new THREE.Mesh(new RoundedBoxGeometry(1.4, 0.58, 2.6, 4, 0.18), bodyMat);
       body.position.y = 0.52;
       body.castShadow = true;
-
-      const cabin = new THREE.Mesh(new RoundedBoxGeometry(1.18, 0.48, 1.5, 4, 0.14), mats.hospDark);
+      const cabin = new THREE.Mesh(new RoundedBoxGeometry(1.18, 0.48, 1.5, 4, 0.14), mats.autoDark);
       cabin.position.set(0, 0.94, -0.15);
-
-      const windshield = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.42, 0.08, 2, 0.02), mats.villaGlass);
-      windshield.position.set(0, 0.94, 0.62);
-      windshield.rotation.x = -0.28;
-
       const hl1 = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.12, 0.05, 2, 0.02), mats.headlightGlow);
       hl1.position.set(-0.46, 0.52, 1.31);
       const hl2 = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.12, 0.05, 2, 0.02), mats.headlightGlow);
       hl2.position.set(0.46, 0.52, 1.31);
-
       const tl = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.08, 0.05, 2, 0.02), mats.taillightGlow);
       tl.position.set(0, 0.52, -1.31);
-
-      car.add(body, cabin, windshield, hl1, hl2, tl);
+      car.add(body, cabin, hl1, hl2, tl);
 
       const wheels = [];
-      for (let wx of [-0.72, 0.72]) {
-        for (let wz of [-0.75, 0.75]) {
-          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 20), mats.wheelRubber);
+      for (const wx of [-0.72, 0.72]) {
+        for (const wz of [-0.75, 0.75]) {
+          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 18), mats.wheelRubber);
           w.rotation.z = Math.PI / 2;
           w.position.set(wx, 0.24, wz);
-          const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.15, 14), mats.wheelHub);
-          rim.rotation.z = Math.PI / 2;
-          rim.position.set(wx, 0.24, wz);
-          car.add(w, rim);
-          wheels.push(w, rim);
+          car.add(w);
+          wheels.push(w);
         }
       }
       return { car, wheels };
     };
 
-    // Moving Ambulance Factory (cruises boulevard with flashing beacon)
-    const createMovingAmbulance = () => {
-      const amb = new THREE.Group();
-      const body = new THREE.Mesh(new RoundedBoxGeometry(1.5, 1.1, 3.0, 4, 0.14), mats.hospWhite);
-      body.position.y = 0.8;
-      body.castShadow = true;
-
-      const redStripe = new THREE.Mesh(new RoundedBoxGeometry(1.54, 0.22, 3.04, 2, 0.02), mats.hospRed);
-      redStripe.position.y = 0.8;
-
-      const windshield = new THREE.Mesh(new RoundedBoxGeometry(1.4, 0.5, 0.08, 2, 0.02), mats.villaGlass);
-      windshield.position.set(0, 0.95, 1.45);
-      windshield.rotation.x = -0.25;
-
-      const siren = new THREE.Mesh(new RoundedBoxGeometry(0.7, 0.16, 0.26, 2, 0.04), mats.hospRed);
-      siren.position.set(0, 1.45, 0.3);
-
-      amb.add(body, redStripe, windshield, siren);
-
-      const sirenLight = new THREE.PointLight("#ef4444", 2.4, 7);
-      sirenLight.position.set(0, 1.6, 0.3);
-      amb.add(sirenLight);
-      animatedRefs.current.ambLight = sirenLight;
-
-      const wheels = [];
-      for (let ax of [-0.78, 0.78]) {
-        for (let az of [-0.9, 0.9]) {
-          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 20), mats.wheelRubber);
-          w.rotation.z = Math.PI / 2;
-          w.position.set(ax, 0.24, az);
-          const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.15, 14), mats.wheelHub);
-          rim.rotation.z = Math.PI / 2;
-          rim.position.set(ax, 0.24, az);
-          amb.add(w, rim);
-          wheels.push(w, rim);
-        }
-      }
-      return { car: amb, wheels };
-    };
-
-    // Auto-Rickshaw Factory: Authentic Bangladeshi CNG 3-Wheeler
     const createCNG = () => {
       const cng = new THREE.Group();
       const lower = new THREE.Mesh(new RoundedBoxGeometry(1.2, 0.5, 2.0, 4, 0.15), mats.cngGreen);
       lower.position.y = 0.42;
-      lower.castShadow = true;
-
       const hood = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.65, 1.3, 4, 0.14), mats.cngYellow);
       hood.position.set(0, 0.95, -0.25);
-
-      const wind = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.05), mats.hospDark);
-      wind.position.set(0, 0.88, 0.65);
-      wind.rotation.x = -0.32;
-      cng.add(lower, hood, wind);
-
+      cng.add(lower, hood);
       const wheels = [];
-      const fw = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 16), mats.wheelRubber);
-      fw.rotation.z = Math.PI / 2;
-      fw.position.set(0, 0.2, 0.8);
-      const rw1 = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 16), mats.wheelRubber);
-      rw1.rotation.z = Math.PI / 2;
-      rw1.position.set(-0.62, 0.2, -0.6);
-      const rw2 = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 16), mats.wheelRubber);
-      rw2.rotation.z = Math.PI / 2;
-      rw2.position.set(0.62, 0.2, -0.6);
-
-      cng.add(fw, rw1, rw2);
-      wheels.push(fw, rw1, rw2);
+      [
+        [0, 0.8],
+        [-0.62, -0.6],
+        [0.62, -0.6],
+      ].forEach(([x, z]) => {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 14), mats.wheelRubber);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(x, 0.2, z);
+        cng.add(w);
+        wheels.push(w);
+      });
       return { car: cng, wheels };
     };
 
-    // Delivery Motorbike Factory: Courier Rider with Helmet & Food Box
     const createDeliveryBike = (bikeMat) => {
       const bike = new THREE.Group();
       const frame = new THREE.Mesh(new RoundedBoxGeometry(0.35, 0.45, 1.4, 2, 0.06), bikeMat);
       frame.position.y = 0.46;
-
-      const w1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 16), mats.wheelRubber);
+      const w1 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 14), mats.wheelRubber);
       w1.rotation.z = Math.PI / 2;
       w1.position.set(0, 0.24, 0.6);
-      const w2 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 16), mats.wheelRubber);
+      const w2 = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 14), mats.wheelRubber);
       w2.rotation.z = Math.PI / 2;
       w2.position.set(0, 0.24, -0.6);
-
-      const riderTorso = new THREE.Mesh(new RoundedBoxGeometry(0.36, 0.48, 0.26, 2, 0.04), mats.clothesGreen);
-      riderTorso.position.set(0, 0.86, 0);
-      const riderHelmet = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 14), mats.hospRed);
-      riderHelmet.position.set(0, 1.25, 0);
-
-      // Courier delivery backpack box on rear rack
-      const courierBag = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.45, 0.38, 2, 0.04), mats.leafLight);
-      courierBag.position.set(0, 0.9, -0.32);
-
-      bike.add(frame, w1, w2, riderTorso, riderHelmet, courierBag);
+      const rider = new THREE.Mesh(new RoundedBoxGeometry(0.36, 0.48, 0.26, 2, 0.04), mats.clothesGreen);
+      rider.position.set(0, 0.86, 0);
+      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), mats.hospRed);
+      helmet.position.set(0, 1.25, 0);
+      const bag = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.45, 0.38, 2, 0.04), mats.leafLight);
+      bag.position.set(0, 0.9, -0.32);
+      bike.add(frame, w1, w2, rider, helmet, bag);
       return { car: bike, wheels: [w1, w2] };
     };
 
-    // Cyclist Factory (Bicycle rider on the road)
-    const createBicycleRider = () => {
-      const cycle = new THREE.Group();
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.35, 1.3), mats.clothesNavy);
-      frame.position.y = 0.42;
-
-      const bw1 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 16), mats.wheelRubber);
-      bw1.rotation.z = Math.PI / 2;
-      bw1.position.set(0, 0.22, 0.55);
-      const bw2 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 16), mats.wheelRubber);
-      bw2.rotation.z = Math.PI / 2;
-      bw2.position.set(0, 0.22, -0.55);
-
-      const riderTorso = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.42, 0.2, 2, 0.04), mats.clothesYellow);
-      riderTorso.position.set(0, 0.78, -0.05);
-      const riderHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 14), mats.skinTone);
-      riderHead.position.set(0, 1.15, -0.05);
-
-      cycle.add(frame, bw1, bw2, riderTorso, riderHead);
-      return { car: cycle, wheels: [bw1, bw2] };
-    };
-
-    const redSedan = createSedan(mats.carRed);
-    const blueSedan = createSedan(mats.carBlue);
-    const yellowTaxi = createSedan(mats.carYellow);
-    const movingAmb = createMovingAmbulance();
+    const redCar = createSedan(mats.carRed);
+    const blueCar = createSedan(mats.carBlue);
+    const yellowCar = createSedan(mats.carYellow);
     const cngVeh = createCNG();
-    const deliveryBike1 = createDeliveryBike(mats.carRed);
-    const bicycle1 = createBicycleRider();
+    const deliveryBike = createDeliveryBike(mats.carRed);
 
     const fleet = [
-      { mesh: redSedan.car, wheels: redSedan.wheels, progress: 0.05, speed: 0.032 },
-      { mesh: blueSedan.car, wheels: blueSedan.wheels, progress: 0.38, speed: 0.034 },
-      { mesh: movingAmb.car, wheels: movingAmb.wheels, progress: 0.20, speed: 0.038 },
-      { mesh: yellowTaxi.car, wheels: yellowTaxi.wheels, progress: 0.72, speed: 0.031 },
-      { mesh: cngVeh.car, wheels: cngVeh.wheels, progress: 0.55, speed: 0.027 },
-      { mesh: deliveryBike1.car, wheels: deliveryBike1.wheels, progress: 0.88, speed: 0.040 },
-      { mesh: bicycle1.car, wheels: bicycle1.wheels, progress: 0.42, speed: 0.022 },
+      { mesh: redCar.car, wheels: redCar.wheels, progress: 0.05, speed: 0.032 },
+      { mesh: blueCar.car, wheels: blueCar.wheels, progress: 0.35, speed: 0.034 },
+      { mesh: yellowCar.car, wheels: yellowCar.wheels, progress: 0.68, speed: 0.03 },
+      { mesh: cngVeh.car, wheels: cngVeh.wheels, progress: 0.5, speed: 0.027 },
+      { mesh: deliveryBike.car, wheels: deliveryBike.wheels, progress: 0.85, speed: 0.04 },
     ];
-
     fleet.forEach((v) => vehicleGroup.add(v.mesh));
     animatedRefs.current.fleet = fleet;
 
     // ========================================================
-    // 13. ARTICULATED ANIMATED PEDESTRIANS WITH SCISSOR WALK GAIT
+    // 14. ANIMATED NEIGHBORHOOD WALKERS
     // ========================================================
     const peopleGroup = new THREE.Group();
     diorama.add(peopleGroup);
-
     const makePedestrian = (shirtMat, pantsMat, pathX, pathZ, dirZ = 1, phase = 0) => {
       const person = new THREE.Group();
-
-      // Articulated Legs
-      const leg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.38, 12), pantsMat);
+      const leg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.38, 10), pantsMat);
       leg1.position.set(-0.08, 0.19, 0);
-      const leg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.38, 12), pantsMat);
+      const leg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.38, 10), pantsMat);
       leg2.position.set(0.08, 0.19, 0);
-
-      // Torso with soft rounded edges
       const torso = new THREE.Mesh(new RoundedBoxGeometry(0.3, 0.42, 0.2, 2, 0.04), shirtMat);
       torso.position.y = 0.52;
-      torso.castShadow = true;
-
-      // Articulated Arms
-      const arm1 = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.34, 12), shirtMat);
+      const arm1 = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.34, 10), shirtMat);
       arm1.position.set(-0.19, 0.48, 0);
-      const arm2 = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.34, 12), shirtMat);
+      const arm2 = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.34, 10), shirtMat);
       arm2.position.set(0.19, 0.48, 0);
-
-      // Head & Hair
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 14), mats.skinTone);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), mats.skinTone);
       head.position.y = 0.82;
-      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 14), mats.hairDark);
-      hair.position.set(0, 0.86, -0.02);
-
-      person.add(leg1, leg2, torso, arm1, arm2, head, hair);
+      person.add(leg1, leg2, torso, arm1, arm2, head);
       person.position.set(pathX, 0.12, pathZ);
       peopleGroup.add(person);
-
-      return { person, leg1, leg2, arm1, arm2, torso, baseX: pathX, baseZ: pathZ, dirZ, phase };
+      return { person, leg1, leg2, arm1, arm2, torso, baseZ: pathZ, dirZ, phase };
     };
-
-    const walkers = [
+    animatedRefs.current.walkers = [
       makePedestrian(mats.clothesBlue, mats.clothesDark, -3.8, 6.8, 1, 0),
       makePedestrian(mats.clothesRed, mats.clothesNavy, 3.8, 6.8, -1, 1.4),
-      makePedestrian(mats.clothesGreen, mats.clothesDark, -10.5, 3.0, 1, 2.6),
-      makePedestrian(mats.clothesYellow, mats.clothesNavy, -10.5, -3.0, -1, 0.9),
-      makePedestrian(mats.clothesBlue, mats.clothesDark, 10.5, -3.0, 1, 3.2),
-      makePedestrian(mats.clothesRed, mats.clothesNavy, 10.5, 3.0, -1, 1.8),
-      makePedestrian(mats.clothesGreen, mats.clothesDark, 2.4, -10.5, 1, 0.6),
-      makePedestrian(mats.clothesYellow, mats.clothesNavy, -2.4, -10.5, -1, 2.3),
+      makePedestrian(mats.clothesGreen, mats.clothesDark, -10.5, 2.5, 1, 2.6),
+      makePedestrian(mats.clothesYellow, mats.clothesNavy, 10.5, -2.5, 1, 3.2),
+      makePedestrian(mats.clothesRed, mats.clothesNavy, 10.5, 2.5, -1, 1.8),
+      makePedestrian(mats.clothesGreen, mats.clothesDark, 2.0, -10.5, 1, 0.6),
     ];
-    animatedRefs.current.walkers = walkers;
 
     // ========================================================
-    // 14. FLOATING BOBBING TEARDROP MAP PINS (EXACTLY MATCHING VIDEO)
+    // 15. FLOATING BOBBING SHOP NAME PINS
     // ========================================================
     const pinsGroup = new THREE.Group();
     diorama.add(pinsGroup);
 
-    const pinObjects = [];
-
-    LANDMARKS.forEach((lm) => {
+    const pinObjects = LANDMARKS.map((lm) => {
       const pinObj = new THREE.Group();
       pinObj.position.set(lm.position[0], lm.position[1], lm.position[2]);
+      pinObj.add(createPinSprite(lm));
 
-      const canvas = document.createElement("canvas");
-      canvas.width = 380;
-      canvas.height = 120;
-      const ctx = canvas.getContext("2d");
-
-      // Draw Teardrop / Speech-bubble Map-Pin Badge with bottom pointer tip
-      const x = 12;
-      const y = 8;
-      const w = 356;
-      const h = 76;
-      const r = 38;
-
-      ctx.save();
-      ctx.shadowColor = "rgba(0, 0, 0, 0.18)";
-      ctx.shadowBlur = 10;
-      ctx.shadowOffsetY = 4;
-
-      ctx.fillStyle = lm.pinBg;
-      ctx.strokeStyle = lm.badgeColor;
-      ctx.lineWidth = 5;
-
-      ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.lineTo(x + w - r, y);
-      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-      ctx.lineTo(x + w, y + h - r);
-      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-      ctx.lineTo(x + w / 2 + 16, y + h);
-      ctx.lineTo(x + w / 2, y + h + 22); // pointed downward tip
-      ctx.lineTo(x + w / 2 - 16, y + h);
-      ctx.lineTo(x + r, y + h);
-      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-      ctx.lineTo(x, y + r);
-      ctx.quadraticCurveTo(x, y, x + r, y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-
-      // Text and Category Icon
-      ctx.fillStyle = lm.pinText;
-      ctx.font = "bold 30px Inter, system-ui, -apple-system, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(`${lm.icon} ${lm.name}`, 190, y + h / 2);
-
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.minFilter = THREE.LinearFilter;
-
-      const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true });
-      const sprite = new THREE.Sprite(spriteMat);
-      sprite.scale.set(3.6, 1.14, 1);
-      sprite.position.y = 0.75;
-      pinObj.add(sprite);
-
-      // Target Orb on the ground point
       const targetOrb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.12, 16, 14),
+        new THREE.SphereGeometry(0.14, 14, 12),
         new THREE.MeshBasicMaterial({ color: lm.badgeColor })
       );
       targetOrb.position.y = 0.06;
@@ -1367,83 +1531,86 @@ export default function Hero3DIsland() {
 
       pinObj.userData = { landmark: lm, baseY: lm.position[1] };
       pinsGroup.add(pinObj);
-      pinObjects.push(pinObj);
+      return pinObj;
     });
-
     animatedRefs.current.pinObjects = pinObjects;
 
-    // Raycaster for interactive pointer taps
+    // ========================================================
+    // 16. CLICK & HOVER RAYCASTING FOR ALL 3D SHOPS + PINS
+    // ========================================================
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
+    const interactiveTargets = [...pinsGroup.children, ...clickableBuildings];
 
-    const onPointerDown = (e) => {
+    const findLandmarkHit = (clientX, clientY) => {
       const rect = renderer.domElement.getBoundingClientRect();
-      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-
+      mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(mouse, camera);
-      const hits = raycaster.intersectObjects(pinsGroup.children, true);
+      const hits = raycaster.intersectObjects(interactiveTargets, true);
+      if (hits.length === 0) return null;
+      let node = hits[0].object;
+      while (node && !node.userData?.landmark && node.parent) {
+        node = node.parent;
+      }
+      return node?.userData?.landmark || null;
+    };
 
-      if (hits.length > 0) {
-        let node = hits[0].object;
-        while (node && !node.userData?.landmark && node.parent) {
-          node = node.parent;
-        }
-        if (node?.userData?.landmark) {
-          setActiveLandmark(node.userData.landmark);
-        }
+    let downX = 0;
+    let downY = 0;
+    const onPointerDown = (e) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+
+    const onPointerUp = (e) => {
+      // Distinguish tap/click from camera drag
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+      const lm = findLandmarkHit(e.clientX, e.clientY);
+      if (lm) {
+        setActiveLandmark(lm);
+        setHasInteracted(true);
+        setAutoRotate(false);
       }
     };
 
-    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    const onPointerMove = (e) => {
+      const lm = findLandmarkHit(e.clientX, e.clientY);
+      renderer.domElement.style.cursor = lm ? "pointer" : "grab";
+    };
 
-    // ========================================================
-    // 15. CONTINUOUS 60 FPS ANIMATION LOOP
-    // ========================================================
+    renderer.domElement.addEventListener("pointerdown", onPointerDown);
+    renderer.domElement.addEventListener("pointerup", onPointerUp);
+    renderer.domElement.addEventListener("pointermove", onPointerMove);
+
+    // Animation Loop
     let animId;
     const clock = new THREE.Clock();
-
     const renderLoop = () => {
       animId = requestAnimationFrame(renderLoop);
       const delta = clock.getDelta();
       const time = clock.getElapsedTime();
 
-      // Controls update
       controls.update();
 
-      // 1. Vehicles moving along boulevard with rotating wheels
       if (animatedRefs.current.fleet) {
         animatedRefs.current.fleet.forEach((v) => {
           v.progress = (v.progress + v.speed * delta) % 1;
           const { x, z, heading } = getRoadTrackPoint(v.progress);
           v.mesh.position.set(x, roadY, z);
           v.mesh.rotation.y = heading;
-
-          // Rotate wheels
-          if (v.wheels) {
-            v.wheels.forEach((w) => {
-              w.rotation.x += delta * 12;
-            });
-          }
+          v.wheels?.forEach((w) => {
+            w.rotation.x += delta * 12;
+          });
         });
       }
 
-      // 2. Floating Bobbing Pins
       if (animatedRefs.current.pinObjects) {
         animatedRefs.current.pinObjects.forEach((pin, i) => {
-          const by = pin.userData.baseY;
-          pin.position.y = by + Math.sin(time * 2.5 + i * 0.75) * 0.15;
+          pin.position.y = pin.userData.baseY + Math.sin(time * 2.5 + i * 0.75) * 0.14;
         });
       }
 
-      // 3. Ambulance Strobe Flashing
-      if (animatedRefs.current.ambLight) {
-        const isRed = Math.sin(time * 16) > 0;
-        animatedRefs.current.ambLight.color.set(isRed ? "#ef4444" : "#3b82f6");
-        animatedRefs.current.ambLight.intensity = isRed ? 2.8 : 1.0;
-      }
-
-      // 4. Articulated Walkers with Contralateral Arm & Leg Swings + Torso Bounce
       if (animatedRefs.current.walkers) {
         animatedRefs.current.walkers.forEach((w) => {
           const walkPhase = Math.sin(time * 7 + w.phase);
@@ -1456,19 +1623,21 @@ export default function Hero3DIsland() {
         });
       }
 
-      // 5. Trees Wind Sway
       if (animatedRefs.current.trees) {
         animatedRefs.current.trees.forEach((tree, idx) => {
           tree.rotation.z = Math.sin(time * 1.5 + idx) * 0.02;
         });
       }
 
+      if (selectionRingRef.current?.visible) {
+        selectionRingRef.current.rotation.y = time * 1.2;
+        selectionRingRef.current.material.opacity = 0.55 + Math.sin(time * 4) * 0.3;
+      }
+
       renderer.render(scene, camera);
     };
-
     renderLoop();
 
-    // Window Resize Handler
     const onResize = () => {
       if (!container) return;
       const w = container.clientWidth;
@@ -1477,19 +1646,20 @@ export default function Hero3DIsland() {
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
-
     window.addEventListener("resize", onResize);
 
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener("resize", onResize);
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
+      renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      renderer.domElement.removeEventListener("pointermove", onPointerMove);
       controls.dispose();
       renderer.dispose();
     };
   }, []);
 
-  // Time of Day Transitions (Daylight, Sunset, Night)
+  // Time of Day Lighting
   useEffect(() => {
     const lights = lightsRef.current;
     const scene = sceneRef.current;
@@ -1497,42 +1667,40 @@ export default function Hero3DIsland() {
 
     if (timeOfDay === "day") {
       scene.background.set("#F8F9FA");
-      lights.ambientLight?.color.set("#fff8ee");
+      lights.ambientLight.color.set("#fff8ee");
       lights.ambientLight.intensity = 1.25;
-      lights.dirLight?.color.set("#fff4e0");
-      lights.dirLight.intensity = 2.6;
-      lights.fillLight?.color.set("#c2dcff");
+      lights.dirLight.color.set("#fff4e0");
+      lights.dirLight.intensity = 2.55;
+      lights.fillLight.color.set("#c2dcff");
       lights.fillLight.intensity = 0.95;
     } else if (timeOfDay === "sunset") {
       scene.background.set("#fef2f2");
-      lights.ambientLight?.color.set("#fed7aa");
+      lights.ambientLight.color.set("#fed7aa");
       lights.ambientLight.intensity = 1.5;
-      lights.dirLight?.color.set("#ea580c");
+      lights.dirLight.color.set("#ea580c");
       lights.dirLight.intensity = 2.8;
-      lights.fillLight?.color.set("#c084fc");
+      lights.fillLight.color.set("#c084fc");
       lights.fillLight.intensity = 1.1;
-    } else if (timeOfDay === "night") {
+    } else {
       scene.background.set("#090d16");
-      lights.ambientLight?.color.set("#1e1b4b");
+      lights.ambientLight.color.set("#1e1b4b");
       lights.ambientLight.intensity = 0.65;
-      lights.dirLight?.color.set("#38bdf8");
+      lights.dirLight.color.set("#38bdf8");
       lights.dirLight.intensity = 0.95;
-      lights.fillLight?.color.set("#6366f1");
+      lights.fillLight.color.set("#6366f1");
       lights.fillLight.intensity = 0.55;
     }
   }, [timeOfDay]);
 
-  // Update Auto-rotate
   useEffect(() => {
     if (controlsRef.current) {
       controlsRef.current.autoRotate = autoRotate;
     }
   }, [autoRotate]);
 
-  // Reset Camera View
   const handleResetCamera = useCallback(() => {
     if (cameraRef.current && controlsRef.current) {
-      cameraRef.current.position.set(31, 24, 31);
+      cameraRef.current.position.set(32, 25, 32);
       controlsRef.current.target.set(0, 1.6, 0);
       controlsRef.current.update();
       setAutoRotate(true);
@@ -1564,10 +1732,11 @@ export default function Hero3DIsland() {
           <button
             type="button"
             onClick={() => setTimeOfDay("day")}
-            className={`grid h-7 w-7 place-items-center rounded-full transition ${timeOfDay === "day"
-              ? "bg-amber-100 text-amber-900 shadow-xs font-bold"
-              : "text-slate-500 hover:text-slate-800"
-              }`}
+            className={`grid h-7 w-7 place-items-center rounded-full transition ${
+              timeOfDay === "day"
+                ? "bg-amber-100 text-amber-900 shadow-xs font-bold"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
             title="Sunny Daylight"
           >
             <Sun size={14} />
@@ -1575,10 +1744,11 @@ export default function Hero3DIsland() {
           <button
             type="button"
             onClick={() => setTimeOfDay("sunset")}
-            className={`grid h-7 w-7 place-items-center rounded-full transition ${timeOfDay === "sunset"
-              ? "bg-orange-100 text-orange-900 shadow-xs font-bold"
-              : "text-slate-500 hover:text-slate-800"
-              }`}
+            className={`grid h-7 w-7 place-items-center rounded-full transition ${
+              timeOfDay === "sunset"
+                ? "bg-orange-100 text-orange-900 shadow-xs font-bold"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
             title="Golden Sunset"
           >
             <Sunset size={14} />
@@ -1586,10 +1756,11 @@ export default function Hero3DIsland() {
           <button
             type="button"
             onClick={() => setTimeOfDay("night")}
-            className={`grid h-7 w-7 place-items-center rounded-full transition ${timeOfDay === "night"
-              ? "bg-indigo-900 text-indigo-100 shadow-xs font-bold"
-              : "text-slate-500 hover:text-slate-800"
-              }`}
+            className={`grid h-7 w-7 place-items-center rounded-full transition ${
+              timeOfDay === "night"
+                ? "bg-indigo-900 text-indigo-100 shadow-xs font-bold"
+                : "text-slate-500 hover:text-slate-800"
+            }`}
             title="Cozy Night"
           >
             <Moon size={14} />
@@ -1603,10 +1774,11 @@ export default function Hero3DIsland() {
           <button
             type="button"
             onClick={() => setAutoRotate((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition shadow-sm backdrop-blur-md ${autoRotate
-              ? "bg-forest text-lime shadow-forest/20"
-              : "border border-forest/15 bg-white/90 text-forest hover:bg-forest hover:text-white"
-              }`}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition shadow-sm backdrop-blur-md ${
+              autoRotate
+                ? "bg-forest text-lime shadow-forest/20"
+                : "border border-forest/15 bg-white/90 text-forest hover:bg-forest hover:text-white"
+            }`}
           >
             <RotateCw size={12} className={autoRotate ? "animate-spin" : ""} />
             {autoRotate ? "Auto-Spin ON" : "Auto-Spin"}
@@ -1621,55 +1793,227 @@ export default function Hero3DIsland() {
         </div>
 
         <span className="rounded-full bg-white/85 px-3 py-1 text-[11px] font-semibold text-forest/80 backdrop-blur-md shadow-xs hidden sm:inline-block">
-          🔍 Scroll to Zoom · Drag to Rotate
+          🔍 Click any Shop · Scroll to Zoom
         </span>
       </div>
 
-      {/* Interactive Landmark Details Modal Card */}
+      {/* BLUE BOX INTERACTIVE SHOP SHOWCASE INTERFACE */}
       {activeLandmark && (
-        <div className="absolute inset-x-4 bottom-14 z-20 animate-in fade-in slide-in-from-bottom-3 duration-200">
-          <div className="rounded-[28px] border border-forest/20 bg-white/98 p-5 shadow-2xl backdrop-blur-xl ring-1 ring-black/5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs"
-                    style={{ backgroundColor: activeLandmark.badgeColor }}
-                  >
+        <div className="absolute right-3 top-14 bottom-14 z-30 w-[calc(100%-24px)] sm:w-[325px] flex flex-col overflow-hidden rounded-[26px] border-2 border-blue-400/80 bg-gradient-to-b from-blue-600/95 via-blue-700/95 to-indigo-950/95 text-white shadow-[0_24px_60px_-10px_rgba(37,99,235,0.65)] backdrop-blur-xl animate-in fade-in slide-in-from-right-4 duration-200">
+          {/* Blue Box Header */}
+          <div className="border-b border-white/15 bg-blue-800/45 px-4 py-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white backdrop-blur-md">
                     {activeLandmark.icon} {activeLandmark.category}
                   </span>
-                  <span className="rounded-full bg-lime/60 px-2 py-0.5 text-[10px] font-extrabold text-forest">
+                  <span className="rounded-full bg-blue-400/25 px-2 py-0.5 text-[10px] font-bold text-blue-100">
                     {activeLandmark.rating}
                   </span>
                 </div>
-                <h3 className="mt-1.5 text-base font-extrabold text-forest sm:text-lg">
-                  {activeLandmark.fullName || activeLandmark.name}
+                <h3 className="mt-1.5 truncate text-base font-black tracking-tight text-white">
+                  {activeLandmark.name}
                 </h3>
-                <p className="mt-1 text-xs text-slate-600 sm:text-sm leading-relaxed">
+                <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-blue-100/90">
                   {activeLandmark.desc}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveLandmark(null)}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition"
+                aria-label="Close shop details"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/15 text-white hover:bg-white/30 transition"
               >
                 <X size={15} />
               </button>
             </div>
 
-            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-              <span className="flex items-center gap-1 text-xs font-semibold text-slate-500">
-                <Navigation size={13} className="text-emerald-600" />
-                {activeLandmark.distance} · {activeLandmark.status}
-              </span>
-              <Link
-                to={activeLandmark.link}
-                className="inline-flex items-center gap-1.5 rounded-full bg-forest px-4 py-1.5 text-xs font-bold text-lime shadow-md transition hover:bg-forest/90 hover:scale-105"
+            {/* Sub-Tabs inside Blue Interface (Products/Services vs Local Shops) */}
+            <div className="mt-3 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setBoxTab("items")}
+                className={`flex-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                  boxTab === "items"
+                    ? "bg-white text-blue-700 shadow-sm"
+                    : "bg-white/10 text-blue-100 hover:bg-white/20"
+                }`}
               >
-                Explore {activeLandmark.category} <ArrowRight size={13} />
-              </Link>
+                Products & Services ({shopShowcase.items.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setBoxTab("shops")}
+                className={`flex-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                  boxTab === "shops"
+                    ? "bg-white text-blue-700 shadow-sm"
+                    : "bg-white/10 text-blue-100 hover:bg-white/20"
+                }`}
+              >
+                Shops ({shopShowcase.shops.length})
+              </button>
             </div>
+          </div>
+
+          {/* Scrollable Body inside Blue Interface */}
+          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+            {boxTab === "items" ? (
+              shopShowcase.items.length > 0 ? (
+                shopShowcase.items.map((item) => {
+                  const isService = item._kind === "service";
+                  const route = isService ? `/services/${item._id}` : `/products/${item._id}`;
+                  const imgSrc = getImageUrl(item.images?.[0], "owners");
+                  const effectivePrice =
+                    item.discountPrice && item.discountPrice < item.price
+                      ? item.discountPrice
+                      : item.price;
+
+                  return (
+                    <div
+                      key={item._id}
+                      className="group rounded-2xl bg-white p-2.5 text-slate-900 shadow-md ring-1 ring-blue-300/40 transition hover:shadow-lg"
+                    >
+                      <div className="flex gap-2.5">
+                        <Link
+                          to={route}
+                          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-blue-50 border border-blue-100 grid place-items-center"
+                        >
+                          {imgSrc ? (
+                            <img
+                              src={imgSrc}
+                              alt={item.name}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                          ) : isService ? (
+                            <Wrench size={20} className="text-blue-600" />
+                          ) : (
+                            <Package size={20} className="text-blue-600" />
+                          )}
+                        </Link>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <Link
+                              to={route}
+                              className="truncate text-xs font-extrabold text-slate-900 hover:text-blue-700 flex items-center gap-1"
+                            >
+                              <span className="truncate">{item.name}</span>
+                              {isVerified(item) && <VerifiedBadge size={12} title="Verified" />}
+                            </Link>
+                            <span
+                              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                isService
+                                  ? "bg-indigo-100 text-indigo-700"
+                                  : "bg-blue-100 text-blue-700"
+                              }`}
+                            >
+                              {isService ? "Service" : "Product"}
+                            </span>
+                          </div>
+
+                          <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-500 flex items-center gap-1">
+                            <Store size={10} className="text-blue-500 shrink-0" />
+                            <span className="truncate">{item.shop?.name || activeLandmark.name}</span>
+                            {isVerified(item.shop) && <VerifiedBadge size={10} />}
+                          </p>
+
+                          <div className="mt-1.5 flex items-center justify-between gap-2">
+                            <div className="flex items-baseline gap-1.5">
+                              <span className="text-xs font-black text-blue-700">
+                                {Number(effectivePrice) > 0
+                                  ? formatCurrency(effectivePrice)
+                                  : item.isNegotiable
+                                  ? "Negotiable"
+                                  : isService
+                                  ? "Call / Book"
+                                  : formatCurrency(0)}
+                              </span>
+                              {item.discountPrice && item.discountPrice < item.price && (
+                                <span className="text-[10px] text-slate-400 line-through">
+                                  {formatCurrency(item.price)}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              {!isService && Number(effectivePrice) > 0 && user?.role !== "owner" && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleQuickAddCart(e, item)}
+                                  className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-blue-700 transition"
+                                >
+                                  <ShoppingBag size={10} /> + Cart
+                                </button>
+                              )}
+                              <Link
+                                to={route}
+                                className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition"
+                              >
+                                {isService ? "Book" : "View"} <ArrowRight size={10} />
+                              </Link>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="rounded-2xl border border-white/20 bg-white/10 p-5 text-center text-white">
+                  <Sparkles className="mx-auto mb-2 text-blue-200" size={22} />
+                  <p className="text-xs font-bold">No direct items listed yet in {activeLandmark.name}</p>
+                  <p className="mt-1 text-[11px] text-blue-100/80">
+                    Check out nearby verified shops or browse all neighborhood listings.
+                  </p>
+                </div>
+              )
+            ) : shopShowcase.shops.length > 0 ? (
+              shopShowcase.shops.map((shop) => {
+                const logoSrc = getImageUrl(shop.logo || shop.coverImage, "owners");
+                return (
+                  <Link
+                    key={shop._id}
+                    to={`/shops/${shop._id}`}
+                    className="flex items-center gap-3 rounded-2xl bg-white p-2.5 text-slate-900 shadow-md ring-1 ring-blue-300/40 transition hover:shadow-lg"
+                  >
+                    <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-blue-50 border border-blue-100 text-blue-700 font-black">
+                      {logoSrc ? (
+                        <img src={logoSrc} alt={shop.name} className="h-full w-full object-cover" />
+                      ) : (
+                        (shop.name || "S").slice(0, 1).toUpperCase()
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-extrabold text-slate-900 flex items-center gap-1">
+                        <span className="truncate">{shop.name}</span>
+                        {isVerified(shop) && <VerifiedBadge size={12} title="Verified Shop" />}
+                      </p>
+                      <p className="truncate text-[10px] text-slate-500">
+                        {shop.category?.name || activeLandmark.category}
+                        {shop.area ? ` · ${shop.area}` : ""}
+                      </p>
+                    </div>
+                    <ExternalLink size={14} className="shrink-0 text-blue-600" />
+                  </Link>
+                );
+              })
+            ) : (
+              <div className="rounded-2xl border border-white/20 bg-white/10 p-5 text-center text-white">
+                <Store className="mx-auto mb-2 text-blue-200" size={22} />
+                <p className="text-xs font-bold">No shops registered under {activeLandmark.name} yet</p>
+              </div>
+            )}
+          </div>
+
+          {/* Blue Box Footer */}
+          <div className="border-t border-white/15 bg-blue-950/60 p-3">
+            <Link
+              to={activeLandmark.link}
+              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-black text-blue-700 shadow-lg transition hover:bg-blue-50"
+            >
+              Explore All {activeLandmark.name} <ArrowRight size={13} />
+            </Link>
           </div>
         </div>
       )}
@@ -1678,7 +2022,7 @@ export default function Hero3DIsland() {
       {!hasInteracted && !activeLandmark && (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
           <div className="animate-bounce rounded-full border border-forest/15 bg-white/92 px-4 py-2 text-xs font-semibold text-forest shadow-xl backdrop-blur-md">
-            ✦ Drag to explore full neighborhood · Scroll to zoom
+            ✦ Click any 3D shop for products · Drag to explore
           </div>
         </div>
       )}
