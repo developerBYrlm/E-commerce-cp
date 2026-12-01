@@ -143,7 +143,7 @@ export default function LocationPickerMap({
       </div>
 
       <div className="relative z-0">
-        <MapContainer center={markerPosition} zoom={zoomTarget} className="h-60 w-full">
+        <MapContainer center={markerPosition} zoom={zoomTarget} attributionControl={false} className="h-60 w-full">
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

@@ -365,6 +365,7 @@ export default function MapView({
           center={initialCenter}
           zoom={singleItem ? 15 : 12}
           scrollWheelZoom={!compact}
+          attributionControl={false}
           className={`${heightClass} w-full`}
         >
           {tileMode === "street" ? (

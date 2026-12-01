@@ -21,6 +21,7 @@ body {
 button, input, select, textarea { font: inherit; }
 ::selection { background: #d2f36b; color: #244d3d; }
 .leaflet-container { z-index: 0; font-family: inherit; }
+.leaflet-control-attribution { display: none !important; }
 [data-theme="dark"] .leaflet-popup-content-wrapper,
 [data-theme="dark"] .leaflet-popup-tip,
 html.dark .leaflet-popup-content-wrapper,
@@ -28,15 +29,6 @@ html.dark .leaflet-popup-tip {
   background-color: #14261d !important;
   color: #e8eee9 !important;
   border: 1px solid #264434 !important;
-}
-[data-theme="dark"] .leaflet-control-attribution,
-html.dark .leaflet-control-attribution {
-  background-color: rgba(13, 26, 20, 0.85) !important;
-  color: #94a3b8 !important;
-}
-[data-theme="dark"] .leaflet-control-attribution a,
-html.dark .leaflet-control-attribution a {
-  color: #6ee7b7 !important;
 }
 .line-clamp-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
