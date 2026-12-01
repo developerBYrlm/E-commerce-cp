@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from "react-router-dom";
-import { MapPin, Search, Star, Store, X, SlidersHorizontal } from "lucide-react";
+import { BadgeCheck, Clock, MapPin, Search, Star, Store, X, SlidersHorizontal } from "lucide-react";
 import SearchBar from "../components/SearchBar";
 import ShopCard from "../components/ShopCard";
 import { useCollection } from "../hooks/useApi";
@@ -7,7 +7,6 @@ import { CardSkeleton } from "../components/Loader";
 import ProductImageSlider from "../components/ProductImageSlider";
 import toast from "react-hot-toast";
 import { formatCurrency } from "../utils/currency";
-import { getImageUrl } from "../utils/imageUrl";
 import { useAuth } from "../contexts/AuthContext";
 import {
   BANGLADESH_DIVISIONS,
@@ -20,11 +19,23 @@ import { VerifiedBadge, isVerified } from "../utils/verification";
 export default function SearchPage() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
-  const [showLocationFilter, setShowLocationFilter] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
 
   const activeDistrict = params.get("district") || "";
   const activeSubDistrict = params.get("subDistrict") || "";
   const activeArea = params.get("area") || "";
+  const activeType = params.get("type") || ""; // "" means all (shop,product,service)
+  const activeCategory = params.get("category") || "";
+  const activeVerified = params.get("verified") === "true";
+  const activeOpenNow = params.get("openNow") === "true";
+  const activeOnSale = params.get("onSale") === "true";
+  const activeMinRating = params.get("minRating") || "";
+  const activeMinPrice = params.get("minPrice") || "";
+  const activeMaxPrice = params.get("maxPrice") || "";
+  const activeSort = params.get("sort") || "";
+
+  const categoriesQuery = useCollection("/categories", { limit: 100 });
+  const categories = categoriesQuery.data?.items || [];
 
   const query = useCollection("/search", {
     q: params.get("q") || "",
@@ -32,8 +43,15 @@ export default function SearchPage() {
     lat: params.get("lat") || undefined,
     lng: params.get("lng") || undefined,
     distance: params.get("distance") || undefined,
-    verified: params.get("verified") || undefined,
-    minRating: params.get("minRating") || undefined,
+    type: activeType || undefined,
+    category: activeCategory || undefined,
+    verified: activeVerified ? "true" : undefined,
+    openNow: activeOpenNow ? "true" : undefined,
+    onSale: activeOnSale ? "true" : undefined,
+    minRating: activeMinRating || undefined,
+    minPrice: activeMinPrice !== "" ? activeMinPrice : undefined,
+    maxPrice: activeMaxPrice !== "" ? activeMaxPrice : undefined,
+    sort: activeSort || undefined,
     district: activeDistrict || undefined,
     subDistrict: activeSubDistrict || undefined,
     area: activeArea || undefined,
@@ -42,14 +60,23 @@ export default function SearchPage() {
   const results = query.data?.results || {};
   const total = Object.values(query.data?.counts || {}).reduce((sum, count) => sum + count, 0);
 
+  const updateParam = (updates) => {
+    const next = new URLSearchParams(params);
+    Object.entries(updates).forEach(([k, v]) => {
+      if (v === undefined || v === null || v === "" || v === false) {
+        next.delete(k);
+      } else {
+        next.set(k, String(v));
+      }
+    });
+    setParams(next);
+  };
+
   function nearMe() {
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
-        const next = new URLSearchParams(params);
-        next.set("lat", String(coords.latitude));
-        next.set("lng", String(coords.longitude));
-        setParams(next);
+        updateParam({ lat: coords.latitude, lng: coords.longitude });
       },
       () => toast.error("Location is unavailable. Check your browser's location permission."),
       { timeout: 8000, maximumAge: 60_000 }
@@ -61,54 +88,53 @@ export default function SearchPage() {
       toast.error("Add your district, sub-district, and area in profile settings first.");
       return;
     }
-    const next = new URLSearchParams(params);
-    next.delete("lat");
-    next.delete("lng");
-    next.set("district", user.district);
-    next.set("subDistrict", user.subDistrict);
-    next.set("area", user.area);
-    setParams(next);
+    updateParam({
+      lat: "",
+      lng: "",
+      district: user.district,
+      subDistrict: user.subDistrict,
+      area: user.area,
+    });
   }
 
   function handleDistrictChange(district) {
-    const next = new URLSearchParams(params);
-    next.delete("lat");
-    next.delete("lng");
-    if (district) {
-      next.set("district", district);
-      next.delete("subDistrict");
-      next.delete("area");
-    } else {
-      next.delete("district");
-      next.delete("subDistrict");
-      next.delete("area");
-    }
-    setParams(next);
+    updateParam({
+      lat: "",
+      lng: "",
+      district,
+      subDistrict: "",
+      area: "",
+    });
   }
 
   function handleSubDistrictChange(subDistrict) {
-    const next = new URLSearchParams(params);
-    next.delete("lat");
-    next.delete("lng");
-    if (subDistrict) {
-      next.set("subDistrict", subDistrict);
-      next.delete("area");
-    } else {
-      next.delete("subDistrict");
-      next.delete("area");
-    }
-    setParams(next);
+    updateParam({
+      lat: "",
+      lng: "",
+      subDistrict,
+      area: "",
+    });
   }
 
-  function clearLocation() {
-    const next = new URLSearchParams(params);
-    next.delete("district");
-    next.delete("subDistrict");
-    next.delete("area");
-    next.delete("lat");
-    next.delete("lng");
-    setParams(next);
+  function clearAllFilters() {
+    const q = params.get("q");
+    setParams(q ? { q } : {});
   }
+
+  const activeFilterCount = [
+    activeDistrict,
+    activeSubDistrict,
+    activeArea,
+    activeType,
+    activeCategory,
+    activeVerified,
+    activeOpenNow,
+    activeOnSale,
+    activeMinRating,
+    activeMinPrice,
+    activeMaxPrice,
+    activeSort,
+  ].filter(Boolean).length;
 
   const subDistricts = activeDistrict ? getSubDistrictsByDistrict(activeDistrict) : [];
 
@@ -130,7 +156,7 @@ export default function SearchPage() {
           <SearchBar large initialQuery={params.get("q") || ""} />
         </div>
 
-        {/* Quick Location Action Buttons */}
+        {/* Quick Filter & Location Action Buttons */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button onClick={nearby} className="btn btn-sm rounded-full bg-white text-forest shadow-2xs hover:bg-slate-50 border-0">
             <MapPin size={15} /> My Neighborhood
@@ -139,35 +165,76 @@ export default function SearchPage() {
             <MapPin size={15} /> Use GPS
           </button>
           <button
-            onClick={() => setShowLocationFilter(!showLocationFilter)}
-            className={`btn btn-sm rounded-full border-0 transition ${showLocationFilter || activeDistrict
-              ? "bg-forest text-white"
-              : "bg-white text-forest shadow-2xs hover:bg-slate-50"
-              }`}
+            onClick={() => updateParam({ verified: !activeVerified })}
+            className={`btn btn-sm rounded-full border-0 transition ${
+              activeVerified ? "bg-blue-600 text-white" : "bg-white text-forest shadow-2xs hover:bg-slate-50"
+            }`}
           >
-            <SlidersHorizontal size={14} /> Select Bangladesh Location
+            <BadgeCheck size={14} /> Verified Only
+          </button>
+          <button
+            onClick={() => updateParam({ openNow: !activeOpenNow })}
+            className={`btn btn-sm rounded-full border-0 transition ${
+              activeOpenNow ? "bg-emerald-700 text-white" : "bg-white text-forest shadow-2xs hover:bg-slate-50"
+            }`}
+          >
+            <Clock size={14} /> Open Now
+          </button>
+          <button
+            onClick={() => setShowFilters(!showFilters)}
+            className={`btn btn-sm rounded-full border-0 transition ${
+              showFilters || activeFilterCount > 0
+                ? "bg-forest text-lime"
+                : "bg-white text-forest shadow-2xs hover:bg-slate-50"
+            }`}
+          >
+            <SlidersHorizontal size={14} />
+            <span>Filters &amp; Location{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}</span>
           </button>
         </div>
 
-        {/* Expandable Bangladesh Administrative Location Filter */}
-        {(showLocationFilter || activeDistrict) && (
-          <div className="mt-5 rounded-2xl bg-white p-4 shadow-sm border border-slate-200/80 space-y-3">
-            <div className="flex items-center justify-between">
+        {/* Type Quick Switcher Pills */}
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          {[
+            { id: "", label: "All Results" },
+            { id: "shop", label: "Shops Only" },
+            { id: "product", label: "Products Only" },
+            { id: "service", label: "Services Only" },
+          ].map((t) => (
+            <button
+              key={t.id || "all"}
+              type="button"
+              onClick={() => updateParam({ type: t.id })}
+              className={`rounded-full px-3.5 py-1 text-xs font-bold transition ${
+                activeType === t.id
+                  ? "bg-forest text-white shadow-xs"
+                  : "bg-white/75 text-forest hover:bg-white"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Expandable Comprehensive Search Filters Panel */}
+        {(showFilters || activeFilterCount > 0) && (
+          <div className="mt-5 rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-forest uppercase tracking-wider flex items-center gap-1.5">
-                <MapPin size={13} className="text-forest" />
-                Filter by Bangladesh Administrative Location (64 Districts & 495+ Upazilas/Thanas)
+                <SlidersHorizontal size={13} className="text-emerald-700" />
+                Refine Search Results
               </span>
-              {(activeDistrict || activeSubDistrict) && (
+              {activeFilterCount > 0 && (
                 <button
-                  onClick={clearLocation}
+                  onClick={clearAllFilters}
                   className="text-xs text-red-600 hover:underline font-semibold flex items-center gap-1"
                 >
-                  <X size={12} /> Clear Filter
+                  <X size={12} /> Clear All Filters
                 </button>
               )}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {/* District Dropdown */}
               <label className="form-control gap-1">
                 <span className="text-xs font-semibold text-forest">District / জেলা</span>
@@ -194,9 +261,7 @@ export default function SearchPage() {
 
               {/* Sub-district / Upazila / Thana Dropdown */}
               <label className="form-control gap-1">
-                <span className="text-xs font-semibold text-forest">
-                  Sub-district / Upazila / Thana / উপজেলা বা থানা
-                </span>
+                <span className="text-xs font-semibold text-forest">Upazila / Thana</span>
                 <select
                   disabled={!activeDistrict}
                   value={activeSubDistrict}
@@ -213,21 +278,113 @@ export default function SearchPage() {
                   ))}
                 </select>
               </label>
+
+              {/* Area Text Filter */}
+              <label className="form-control gap-1">
+                <span className="text-xs font-semibold text-forest">Area / মহল্লা</span>
+                <input
+                  type="text"
+                  placeholder="e.g. Mirpur 10, Uttara..."
+                  value={activeArea}
+                  onChange={(e) => updateParam({ area: e.target.value })}
+                  className="input input-bordered input-sm rounded-xl bg-cream text-xs"
+                />
+              </label>
+
+              {/* Category Filter */}
+              <label className="form-control gap-1">
+                <span className="text-xs font-semibold text-forest">Category</span>
+                <select
+                  value={activeCategory}
+                  onChange={(e) => updateParam({ category: e.target.value })}
+                  className="select select-bordered select-sm rounded-xl bg-cream text-xs"
+                >
+                  <option value="">All Categories</option>
+                  {categories.map((cat) => (
+                    <option key={cat._id} value={cat._id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {/* Price Range */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="form-control gap-1">
+                  <span className="text-xs font-semibold text-forest">Min Price (৳)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={activeMinPrice}
+                    onChange={(e) => updateParam({ minPrice: e.target.value })}
+                    className="input input-bordered input-sm rounded-xl bg-cream text-xs"
+                  />
+                </label>
+                <label className="form-control gap-1">
+                  <span className="text-xs font-semibold text-forest">Max Price (৳)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Any"
+                    value={activeMaxPrice}
+                    onChange={(e) => updateParam({ maxPrice: e.target.value })}
+                    className="input input-bordered input-sm rounded-xl bg-cream text-xs"
+                  />
+                </label>
+              </div>
+
+              {/* Rating & Sort */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="form-control gap-1">
+                  <span className="text-xs font-semibold text-forest">Min Rating</span>
+                  <select
+                    value={activeMinRating}
+                    onChange={(e) => updateParam({ minRating: e.target.value })}
+                    className="select select-bordered select-sm rounded-xl bg-cream text-xs"
+                  >
+                    <option value="">Any</option>
+                    <option value="4">4.0 ★+</option>
+                    <option value="4.5">4.5 ★+</option>
+                  </select>
+                </label>
+                <label className="form-control gap-1">
+                  <span className="text-xs font-semibold text-forest">Sort By</span>
+                  <select
+                    value={activeSort}
+                    onChange={(e) => updateParam({ sort: e.target.value })}
+                    className="select select-bordered select-sm rounded-xl bg-cream text-xs"
+                  >
+                    <option value="">Best Match</option>
+                    <option value="rating">Top Rated</option>
+                    <option value="price_asc">Low Price</option>
+                    <option value="price_desc">High Price</option>
+                    <option value="newest">Newest</option>
+                  </select>
+                </label>
+              </div>
             </div>
 
-            {/* Active Location Indicator Pill */}
-            {activeDistrict && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-xs text-slate-500 font-medium">Filtering in:</span>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => updateParam({ onSale: !activeOnSale })}
+                className={`btn btn-xs rounded-full font-bold transition ${
+                  activeOnSale ? "border-0 bg-emerald-700 text-white" : "border border-slate-200 bg-cream text-forest"
+                }`}
+              >
+                🔥 On Sale Only
+              </button>
+              {activeDistrict && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
                   <MapPin size={11} className="text-emerald-700" />
                   {[activeArea, activeSubDistrict, activeDistrict].filter(Boolean).join(", ")}
-                  <button onClick={clearLocation} className="hover:text-red-700 ml-0.5">
+                  <button onClick={() => updateParam({ district: "", subDistrict: "", area: "" })} className="hover:text-red-700 ml-0.5">
                     <X size={12} />
                   </button>
                 </span>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
       </div>

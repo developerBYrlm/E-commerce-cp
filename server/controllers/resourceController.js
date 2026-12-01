@@ -2,8 +2,20 @@ import mongoose from "mongoose";
 import Notification from "../models/Notification.js";
 import Shop from "../models/Shop.js";
 import Category from "../models/Category.js";
+import User from "../models/User.js";
 import { isValidBangladeshLocation } from "../utils/bangladeshLocation.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function getEffectivePrice(item) {
+  const dp = Number(item.discountPrice);
+  const p = Number(item.price || 0);
+  if (Number.isFinite(dp) && dp > 0 && dp < p) return dp;
+  return Number.isFinite(p) ? p : 0;
+}
 
 export function resourceController(Model, { ownerField, populate = "", searchable = ["name", "title", "body"], allowCreate = true } = {}) {
   const scopedFilter = (req) => {
@@ -25,58 +37,141 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
     list: asyncHandler(async (req, res) => {
       await populateShops(req, (error) => { if (error) throw error; });
       const isMineQuery = req.query.mine === "true" || req.query.mine === "1" || req.query.scope === "mine";
-      const filter = { ...scopedFilter(req) };
+      const conditions = [];
+      const baseScoped = scopedFilter(req);
+      if (Object.keys(baseScoped).length) conditions.push(baseScoped);
+
       if (!isMineQuery) {
-        if (Model.modelName === "Shop") filter.status = "active";
+        if (Model.modelName === "Shop") conditions.push({ status: "active" });
         if (["Product", "Service"].includes(Model.modelName)) {
-          filter.status = "active";
-          const activeShopIds = await Shop.find({ status: "active" }).distinct("_id");
-          filter.$and = [...(filter.$and || []), { shop: { $in: activeShopIds } }];
+          conditions.push({ status: "active" });
+          // Resolve active shop scope including any shop-level location/type/verified filters
+          const shopScope = [{ status: "active" }];
+          if (req.query.district) {
+            shopScope.push({ district: new RegExp(`^${escapeRegex(req.query.district.trim())}$`, "i") });
+          }
+          if (req.query.subDistrict) {
+            shopScope.push({ subDistrict: new RegExp(`^${escapeRegex(req.query.subDistrict.trim())}$`, "i") });
+          }
+          if (req.query.area) {
+            shopScope.push({ area: new RegExp(escapeRegex(req.query.area.trim()), "i") });
+          }
+          if (req.query.verified === "true") {
+            const verifiedOwnerIds = await User.find({
+              $or: [{ isVerified: true }, { subscriptionPlan: { $in: ["growth", "elite"] } }],
+            }).distinct("_id");
+            shopScope.push({ $or: [{ verified: true }, { owner: { $in: verifiedOwnerIds } }] });
+          }
+          const matchingShopIds = await Shop.find({ $and: shopScope }).distinct("_id");
+          conditions.push({ shop: { $in: matchingShopIds } });
         }
       }
-      if (req.query.shop && mongoose.isValidObjectId(req.query.shop)) filter.shop = req.query.shop;
-      if (req.query.shopType && ["product", "service"].includes(req.query.shopType)) filter.shopType = req.query.shopType;
-      if (req.query.category && mongoose.isValidObjectId(req.query.category)) filter.category = req.query.category;
-      if (req.query.district) filter.district = new RegExp(`^${String(req.query.district).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
-      if (req.query.subDistrict) filter.subDistrict = new RegExp(`^${String(req.query.subDistrict).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
-      if (req.query.type && Model.modelName === "Category" && ["shop", "product", "service", "all"].includes(req.query.type)) {
-        filter.type = { $in: [req.query.type, "all"] };
+
+      if (req.query.shop && mongoose.isValidObjectId(req.query.shop)) {
+        conditions.push({ shop: req.query.shop });
       }
-      if (req.query.status && ["owner", "admin"].includes(req.user?.role) && isMineQuery) filter.status = req.query.status;
+      if (req.query.shopType && ["product", "service"].includes(req.query.shopType)) {
+        conditions.push({ shopType: req.query.shopType });
+      }
+      if (req.query.category && mongoose.isValidObjectId(req.query.category)) {
+        if (Model.modelName === "Shop") {
+          conditions.push({ $or: [{ category: req.query.category }, { categories: req.query.category }] });
+        } else {
+          conditions.push({ category: req.query.category });
+        }
+      }
+      if (Model.modelName === "Shop") {
+        if (req.query.district) {
+          conditions.push({ district: new RegExp(`^${escapeRegex(req.query.district.trim())}$`, "i") });
+        }
+        if (req.query.subDistrict) {
+          conditions.push({ subDistrict: new RegExp(`^${escapeRegex(req.query.subDistrict.trim())}$`, "i") });
+        }
+        if (req.query.area) {
+          conditions.push({ area: new RegExp(escapeRegex(req.query.area.trim()), "i") });
+        }
+        if (req.query.verified === "true") {
+          const verifiedOwnerIds = await User.find({
+            $or: [{ isVerified: true }, { subscriptionPlan: { $in: ["growth", "elite"] } }],
+          }).distinct("_id");
+          conditions.push({ $or: [{ verified: true }, { owner: { $in: verifiedOwnerIds } }] });
+        }
+      }
+      if (req.query.type && Model.modelName === "Category" && ["shop", "product", "service", "all"].includes(req.query.type)) {
+        conditions.push({ type: { $in: [req.query.type, "all"] } });
+      }
+      if (req.query.status && ["owner", "admin"].includes(req.user?.role) && isMineQuery) {
+        conditions.push({ status: req.query.status });
+      }
+      if (req.query.minRating !== undefined && Number.isFinite(Number(req.query.minRating))) {
+        conditions.push({ rating: { $gte: Number(req.query.minRating) } });
+      }
       if (req.query.q) {
         const qClean = String(req.query.q).trim().slice(0, 100);
         if (qClean) {
-          const escaped = qClean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const regex = new RegExp(escaped, "i");
+          const regex = new RegExp(escapeRegex(qClean), "i");
           if (["Product", "Service"].includes(Model.modelName)) {
-            filter.$or = [
-              { name: regex },
-              { keywords: regex },
-              { description: regex },
-            ];
+            conditions.push({
+              $or: [
+                { name: regex },
+                { keywords: regex },
+                { description: regex },
+              ],
+            });
           } else if (Model.modelName === "Shop") {
-            filter.$or = [
-              { name: regex },
-              { description: regex },
-              { area: regex },
-              { district: regex },
-            ];
+            conditions.push({
+              $or: [
+                { name: regex },
+                { description: regex },
+                { area: regex },
+                { subDistrict: regex },
+                { district: regex },
+              ],
+            });
           } else {
-            filter.$text = { $search: qClean };
+            conditions.push({ $text: { $search: qClean } });
           }
         }
       }
+
+      const filter = conditions.length > 1 ? { $and: conditions } : conditions[0] || {};
       const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
       const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 12));
 
-      // Discovery & catalog listings: handle logged-in user proximity sorting & guest random order
+      // Discovery & catalog listings: apply price/sale filters, then explicit sort or proximity/random discovery
       if (!isMineQuery && ["Product", "Service", "Shop"].includes(Model.modelName)) {
         const rawItems = await Model.find(filter).populate(populate);
-        const total = rawItems.length;
-        let items = [...rawItems];
+        const minPrice = req.query.minPrice !== undefined && req.query.minPrice !== "" ? Number(req.query.minPrice) : null;
+        const maxPrice = req.query.maxPrice !== undefined && req.query.maxPrice !== "" ? Number(req.query.maxPrice) : null;
+        const onSaleOnly = req.query.onSale === "true";
+        const negotiableOnly = req.query.negotiable === "true";
 
-        // 1. When logged in: sort by user location proximity (Area -> SubDistrict -> District -> Coordinates)
-        if (req.user && (req.user.area || req.user.subDistrict || req.user.district || (req.user.location?.coordinates?.[0] || req.user.location?.coordinates?.[1]))) {
+        let items = rawItems.filter((item) => {
+          if (["Product", "Service"].includes(Model.modelName)) {
+            const effPrice = getEffectivePrice(item);
+            if (minPrice !== null && Number.isFinite(minPrice) && effPrice < minPrice) return false;
+            if (maxPrice !== null && Number.isFinite(maxPrice) && effPrice > maxPrice) return false;
+            if (onSaleOnly && !(Number(item.discountPrice) > 0 && Number(item.discountPrice) < Number(item.price || 0))) {
+              return false;
+            }
+            if (negotiableOnly && !item.isNegotiable) return false;
+          }
+          return true;
+        });
+
+        const total = items.length;
+        const explicitSort = String(req.query.sort || "").trim();
+
+        if (explicitSort === "price_asc") {
+          items.sort((a, b) => getEffectivePrice(a) - getEffectivePrice(b));
+        } else if (explicitSort === "price_desc") {
+          items.sort((a, b) => getEffectivePrice(b) - getEffectivePrice(a));
+        } else if (explicitSort === "rating") {
+          items.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.reviewCount || 0) - (a.reviewCount || 0));
+        } else if (explicitSort === "newest") {
+          items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        } else if (req.user && (req.user.area || req.user.subDistrict || req.user.district || (req.user.location?.coordinates?.[0] || req.user.location?.coordinates?.[1]))) {
+          // 1. When logged in: sort by user location proximity (Area -> SubDistrict -> District -> Coordinates)
           const userArea = String(req.user.area || "").trim().toLowerCase();
           const userSubDistrict = String(req.user.subDistrict || "").trim().toLowerCase();
           const userDistrict = String(req.user.district || "").trim().toLowerCase();
@@ -89,19 +184,15 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
             const itemDist = String(shopObj.district || item.district || "").trim().toLowerCase();
 
             let score = 0;
-            // Exact Area match (neighborhood / street)
             if (userArea && itemArea && (userArea === itemArea || itemArea.includes(userArea) || userArea.includes(itemArea))) {
               score += 1000;
             }
-            // Same Sub-district / Thana / Upazila
             if (userSubDistrict && itemSub && (userSubDistrict === itemSub || itemSub.includes(userSubDistrict) || userSubDistrict.includes(itemSub))) {
               score += 500;
             }
-            // Same District / City
             if (userDistrict && itemDist && (userDistrict === itemDist || itemDist.includes(userDistrict) || userDistrict.includes(itemDist))) {
               score += 200;
             }
-            // Coordinates distance
             const iCoords = shopObj.location?.coordinates || item.location?.coordinates;
             if (
               Array.isArray(uCoords) && uCoords.length === 2 && (uCoords[0] || uCoords[1]) &&
@@ -129,13 +220,11 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
             return new Date(b.createdAt) - new Date(a.createdAt);
           });
         } else if (!req.query.q && req.query.trending !== "true" && req.query.popular !== "true") {
-          // 2. Without login: randomly shuffle on every request so refresh continuously changes order
           for (let i = items.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [items[i], items[j]] = [items[j], items[i]];
           }
         } else {
-          // Specific filter / query sorting
           items.sort((a, b) => {
             if (req.query.trending === "true") return (b.views || 0) - (a.views || 0);
             if (req.query.popular === "true") return (b.rating || 0) - (a.rating || 0);

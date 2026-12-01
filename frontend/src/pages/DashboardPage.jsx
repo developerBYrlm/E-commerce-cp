@@ -1822,6 +1822,9 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
   const [editingId, setEditingId] = useState("");
   const [selectedVisitingItem, setSelectedVisitingItem] = useState(null);
   const [selectedShopFilter, setSelectedShopFilter] = useState(initialShopFilter);
+  useEffect(() => {
+    setSelectedShopFilter(initialShopFilter);
+  }, [initialShopFilter]);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isNegotiable, setIsNegotiable] = useState(false);

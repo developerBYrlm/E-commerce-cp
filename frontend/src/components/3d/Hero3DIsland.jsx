@@ -22,7 +22,6 @@ import toast from "react-hot-toast";
 import { useAuth } from "../../contexts/AuthContext";
 import { useCart } from "../../contexts/CartContext";
 import { useCollection } from "../../hooks/useApi";
-import { formatCurrency } from "../../utils/currency";
 import { getImageUrl } from "../../utils/imageUrl";
 import { VerifiedBadge, isVerified } from "../../utils/verification";
 
@@ -846,13 +845,13 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     makePavedPlaza(8.4, 6.8, 12.2, 13.2); // South-East Bistro Plaza (Restaurant)
     makePavedPlaza(15.6, 6.4, -2.4, 13.4); // South Front Gap Plazas (Furniture + Others!)
 
-    // Glowing Royal-Blue Selection Ring rendered beneath currently selected 3D Shop
+    // Glowing Emerald Selection Ring rendered beneath currently selected 3D Shop
     const selectionRingGeo = new THREE.RingGeometry(0.86, 1.0, 48);
     selectionRingGeo.rotateX(-Math.PI / 2);
     const selectionRingMat = new THREE.MeshBasicMaterial({
-      color: "#2563eb",
+      color: "#10b981",
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       side: THREE.DoubleSide,
     });
     const selectionRing = new THREE.Mesh(selectionRingGeo, selectionRingMat);
@@ -1797,25 +1796,28 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
         </span>
       </div>
 
-      {/* BLUE BOX INTERACTIVE SHOP SHOWCASE INTERFACE */}
+      {/* MINIMAL SHOP SHOWCASE DRAWER MATCHING WEBSITE DESIGN */}
       {activeLandmark && (
-        <div className="absolute right-3 top-14 bottom-14 z-30 w-[calc(100%-24px)] sm:w-[325px] flex flex-col overflow-hidden rounded-[26px] border-2 border-blue-400/80 bg-gradient-to-b from-blue-600/95 via-blue-700/95 to-indigo-950/95 text-white shadow-[0_24px_60px_-10px_rgba(37,99,235,0.65)] backdrop-blur-xl animate-in fade-in slide-in-from-right-4 duration-200">
-          {/* Blue Box Header */}
-          <div className="border-b border-white/15 bg-blue-800/45 px-4 py-3.5">
+        <div className="absolute right-3 top-14 bottom-14 z-30 w-[calc(100%-24px)] sm:w-[345px] flex flex-col overflow-hidden rounded-[26px] border border-forest/15 bg-white/96 text-forest shadow-2xl shadow-forest/15 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/10 dark:bg-slate-900/96 dark:text-white animate-in fade-in slide-in-from-right-4 duration-200">
+          {/* Minimal Panel Header */}
+          <div className="border-b border-slate-100 bg-[#f5f8f2]/90 px-4 py-3.5 dark:border-white/10 dark:bg-slate-800/70">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-white backdrop-blur-md">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                    style={{ backgroundColor: activeLandmark.badgeColor }}
+                  >
                     {activeLandmark.icon} {activeLandmark.category}
                   </span>
-                  <span className="rounded-full bg-blue-400/25 px-2 py-0.5 text-[10px] font-bold text-blue-100">
+                  <span className="rounded-full bg-lime/60 px-2 py-0.5 text-[10px] font-extrabold text-forest dark:bg-emerald-900/50 dark:text-lime">
                     {activeLandmark.rating}
                   </span>
                 </div>
-                <h3 className="mt-1.5 truncate text-base font-black tracking-tight text-white">
+                <h3 className="mt-1.5 truncate text-base font-black tracking-tight text-forest dark:text-white">
                   {activeLandmark.name}
                 </h3>
-                <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-blue-100/90">
+                <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
                   {activeLandmark.desc}
                 </p>
               </div>
@@ -1823,32 +1825,32 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                 type="button"
                 onClick={() => setActiveLandmark(null)}
                 aria-label="Close shop details"
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/15 text-white hover:bg-white/30 transition"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white text-slate-500 shadow-2xs ring-1 ring-slate-200/80 hover:bg-forest hover:text-white transition dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
               >
                 <X size={15} />
               </button>
             </div>
 
-            {/* Sub-Tabs inside Blue Interface (Products/Services vs Local Shops) */}
-            <div className="mt-3 flex items-center gap-1.5">
+            {/* Clean Single-Line Sub-Tabs (No Multi-Line Wrapping) */}
+            <div className="mt-3 flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setBoxTab("items")}
-                className={`flex-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                className={`flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
                   boxTab === "items"
-                    ? "bg-white text-blue-700 shadow-sm"
-                    : "bg-white/10 text-blue-100 hover:bg-white/20"
+                    ? "bg-forest text-lime shadow-sm"
+                    : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-emerald-50 hover:text-forest dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
                 }`}
               >
-                Products & Services ({shopShowcase.items.length})
+                Items ({shopShowcase.items.length})
               </button>
               <button
                 type="button"
                 onClick={() => setBoxTab("shops")}
-                className={`flex-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                className={`flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
                   boxTab === "shops"
-                    ? "bg-white text-blue-700 shadow-sm"
-                    : "bg-white/10 text-blue-100 hover:bg-white/20"
+                    ? "bg-forest text-lime shadow-sm"
+                    : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-emerald-50 hover:text-forest dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
                 }`}
               >
                 Shops ({shopShowcase.shops.length})
@@ -1856,8 +1858,8 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
             </div>
           </div>
 
-          {/* Scrollable Body inside Blue Interface */}
-          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+          {/* Scrollable Catalog Body (overflow-x-hidden prevents horizontal scrollbar) */}
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-2.5 bg-cream/40 dark:bg-slate-900/40">
             {boxTab === "items" ? (
               shopShowcase.items.length > 0 ? (
                 shopShowcase.items.map((item) => {
@@ -1869,15 +1871,17 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                       ? item.discountPrice
                       : item.price;
 
+                  const compactPrice = (val) => `৳${Number(val).toLocaleString("en-IN")}`;
+
                   return (
                     <div
                       key={item._id}
-                      className="group rounded-2xl bg-white p-2.5 text-slate-900 shadow-md ring-1 ring-blue-300/40 transition hover:shadow-lg"
+                      className="group rounded-2xl border border-slate-200/80 bg-white p-2.5 text-slate-900 shadow-2xs transition hover:border-emerald-500/40 hover:shadow-md dark:border-white/10 dark:bg-slate-800/90 dark:text-white"
                     >
-                      <div className="flex gap-2.5">
+                      <div className="flex items-start gap-2.5">
                         <Link
                           to={route}
-                          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-blue-50 border border-blue-100 grid place-items-center"
+                          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-cream border border-slate-100 grid place-items-center dark:bg-slate-700 dark:border-white/10"
                         >
                           {imgSrc ? (
                             <img
@@ -1886,69 +1890,69 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                             />
                           ) : isService ? (
-                            <Wrench size={20} className="text-blue-600" />
+                            <Wrench size={19} className="text-emerald-700 dark:text-lime" />
                           ) : (
-                            <Package size={20} className="text-blue-600" />
+                            <Package size={19} className="text-emerald-700 dark:text-lime" />
                           )}
                         </Link>
 
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center justify-between gap-1.5">
                             <Link
                               to={route}
-                              className="truncate text-xs font-extrabold text-slate-900 hover:text-blue-700 flex items-center gap-1"
+                              className="min-w-0 truncate text-xs font-extrabold text-forest hover:text-emerald-700 flex items-center gap-1 dark:text-white dark:hover:text-lime"
                             >
                               <span className="truncate">{item.name}</span>
                               {isVerified(item) && <VerifiedBadge size={12} title="Verified" />}
                             </Link>
                             <span
-                              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
                                 isService
-                                  ? "bg-indigo-100 text-indigo-700"
-                                  : "bg-blue-100 text-blue-700"
+                                  ? "bg-sky-50 text-sky-700 border border-sky-200/70 dark:bg-sky-900/40 dark:text-sky-300"
+                                  : "bg-emerald-50 text-emerald-700 border border-emerald-200/70 dark:bg-emerald-900/40 dark:text-emerald-300"
                               }`}
                             >
                               {isService ? "Service" : "Product"}
                             </span>
                           </div>
 
-                          <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-500 flex items-center gap-1">
-                            <Store size={10} className="text-blue-500 shrink-0" />
+                          <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-500 flex items-center gap-1 dark:text-slate-400">
+                            <Store size={10} className="text-emerald-600 shrink-0 dark:text-emerald-400" />
                             <span className="truncate">{item.shop?.name || activeLandmark.name}</span>
                             {isVerified(item.shop) && <VerifiedBadge size={10} />}
                           </p>
 
-                          <div className="mt-1.5 flex items-center justify-between gap-2">
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="text-xs font-black text-blue-700">
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-baseline gap-1 min-w-0">
+                              <span className="text-xs font-black text-forest dark:text-lime whitespace-nowrap">
                                 {Number(effectivePrice) > 0
-                                  ? formatCurrency(effectivePrice)
+                                  ? compactPrice(effectivePrice)
                                   : item.isNegotiable
                                   ? "Negotiable"
                                   : isService
                                   ? "Call / Book"
-                                  : formatCurrency(0)}
+                                  : compactPrice(0)}
                               </span>
                               {item.discountPrice && item.discountPrice < item.price && (
-                                <span className="text-[10px] text-slate-400 line-through">
-                                  {formatCurrency(item.price)}
+                                <span className="text-[10px] text-slate-400 line-through whitespace-nowrap">
+                                  {compactPrice(item.price)}
                                 </span>
                               )}
                             </div>
 
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 shrink-0">
                               {!isService && Number(effectivePrice) > 0 && user?.role !== "owner" && (
                                 <button
                                   type="button"
                                   onClick={(e) => handleQuickAddCart(e, item)}
-                                  className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-blue-700 transition"
+                                  className="inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-1 text-[10px] font-bold text-lime hover:bg-emerald-800 transition whitespace-nowrap"
                                 >
                                   <ShoppingBag size={10} /> + Cart
                                 </button>
                               )}
                               <Link
                                 to={route}
-                                className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition"
+                                className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-forest hover:bg-lime/50 transition whitespace-nowrap dark:bg-slate-700 dark:text-slate-100"
                               >
                                 {isService ? "Book" : "View"} <ArrowRight size={10} />
                               </Link>
@@ -1960,11 +1964,11 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                   );
                 })
               ) : (
-                <div className="rounded-2xl border border-white/20 bg-white/10 p-5 text-center text-white">
-                  <Sparkles className="mx-auto mb-2 text-blue-200" size={22} />
-                  <p className="text-xs font-bold">No direct items listed yet in {activeLandmark.name}</p>
-                  <p className="mt-1 text-[11px] text-blue-100/80">
-                    Check out nearby verified shops or browse all neighborhood listings.
+                <div className="rounded-2xl border border-dashed border-forest/20 bg-white/80 p-5 text-center text-forest dark:border-white/15 dark:bg-slate-800/60 dark:text-white">
+                  <Sparkles className="mx-auto mb-2 text-emerald-700 dark:text-lime" size={22} />
+                  <p className="text-xs font-bold">No items listed yet in {activeLandmark.name}</p>
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Explore registered local shops or browse all neighborhood listings.
                   </p>
                 </div>
               )
@@ -1975,9 +1979,9 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                   <Link
                     key={shop._id}
                     to={`/shops/${shop._id}`}
-                    className="flex items-center gap-3 rounded-2xl bg-white p-2.5 text-slate-900 shadow-md ring-1 ring-blue-300/40 transition hover:shadow-lg"
+                    className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-2.5 text-slate-900 shadow-2xs transition hover:border-emerald-500/40 hover:shadow-md dark:border-white/10 dark:bg-slate-800/90 dark:text-white"
                   >
-                    <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-blue-50 border border-blue-100 text-blue-700 font-black">
+                    <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-lime/30 border border-forest/10 text-forest font-black dark:bg-emerald-900/40 dark:text-lime">
                       {logoSrc ? (
                         <img src={logoSrc} alt={shop.name} className="h-full w-full object-cover" />
                       ) : (
@@ -1985,32 +1989,32 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-extrabold text-slate-900 flex items-center gap-1">
+                      <p className="truncate text-xs font-extrabold text-forest flex items-center gap-1 dark:text-white">
                         <span className="truncate">{shop.name}</span>
                         {isVerified(shop) && <VerifiedBadge size={12} title="Verified Shop" />}
                       </p>
-                      <p className="truncate text-[10px] text-slate-500">
+                      <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
                         {shop.category?.name || activeLandmark.category}
                         {shop.area ? ` · ${shop.area}` : ""}
                       </p>
                     </div>
-                    <ExternalLink size={14} className="shrink-0 text-blue-600" />
+                    <ExternalLink size={14} className="shrink-0 text-emerald-700 dark:text-lime" />
                   </Link>
                 );
               })
             ) : (
-              <div className="rounded-2xl border border-white/20 bg-white/10 p-5 text-center text-white">
-                <Store className="mx-auto mb-2 text-blue-200" size={22} />
+              <div className="rounded-2xl border border-dashed border-forest/20 bg-white/80 p-5 text-center text-forest dark:border-white/15 dark:bg-slate-800/60 dark:text-white">
+                <Store className="mx-auto mb-2 text-emerald-700 dark:text-lime" size={22} />
                 <p className="text-xs font-bold">No shops registered under {activeLandmark.name} yet</p>
               </div>
             )}
           </div>
 
-          {/* Blue Box Footer */}
-          <div className="border-t border-white/15 bg-blue-950/60 p-3">
+          {/* Minimal Panel Footer */}
+          <div className="border-t border-slate-100 bg-white/95 p-3 dark:border-white/10 dark:bg-slate-900">
             <Link
               to={activeLandmark.link}
-              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-black text-blue-700 shadow-lg transition hover:bg-blue-50"
+              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-forest px-4 py-2 text-xs font-extrabold text-lime shadow-md transition hover:bg-forest/90"
             >
               Explore All {activeLandmark.name} <ArrowRight size={13} />
             </Link>

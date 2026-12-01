@@ -53,6 +53,28 @@ class ClipsErrorBoundary extends Component {
   }
 }
 
+function matchesCategory(item, primaryCats, matchWords) {
+  const catNames = [
+    item.category?.name,
+    ...(item.categories?.map((c) => c?.name || c) || []),
+  ]
+    .filter(Boolean)
+    .map((n) => n.toLowerCase());
+
+  if (primaryCats.some((c) => catNames.includes(c))) return true;
+
+  // Match title & description strictly before checking owner-chosen secondary tags
+  const coreText = [item.name, item.description, ...catNames].filter(Boolean).join(" ").toLowerCase();
+  if (matchWords.some((w) => new RegExp(`\\b${w}`, "i").test(coreText))) return true;
+
+  // Check keywords only if item has no overriding primary category outside this group
+  if (!item.category?.name) {
+    const kwText = (item.keywords || []).join(" ").toLowerCase();
+    return matchWords.some((w) => kwText.includes(w));
+  }
+  return false;
+}
+
 const CATEGORIES_DATA = [
   {
     id: "food-drink",
@@ -66,26 +88,14 @@ const CATEGORIES_DATA = [
       "Restaurant", "Fast Food", "Cafe", "Bakery", "Biryani",
       "Burger", "Pizza", "Coffee", "Sweets", "Grocery"
     ],
-    matcher: (item) => {
-      const text = [
-        item.name,
-        item.description,
-        item.category?.name,
-        ...(item.keywords || []),
-        ...(item.categories?.map((c) => c.name || c) || []),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      const matchWords = [
+    matcher: (item) =>
+      matchesCategory(item, ["food & drink", "restaurant", "cafe", "grocery", "super shop"], [
         "food", "drink", "grocery", "restaurant", "cafe", "bakery", "sweet",
-        "snack", "beverage", "super shop", "cooking", "catering", "burger",
-        "pizza", "shawarma", "sharma", "sandwich", "pasta", "fries", "fried chicken",
-        "roll", "biryani", "kacchi", "grill", "kebab", "tea", "coffee", "juice",
-        "cake", "pastry", "donut", "misti", "shake", "fruit", "vegetable", "meat", "fish", "rice"
-      ];
-      return matchWords.some((w) => text.includes(w));
-    },
+        "snack", "beverage", "super shop", "catering", "burger",
+        "pizza", "shawarma", "sandwich", "pasta", "fries", "fried chicken",
+        "biryani", "kacchi", "grill", "kebab", "tea", "coffee", "juice",
+        "cake", "pastry", "donut", "misti", "bismillah"
+      ]),
   },
   {
     id: "health-beauty",
@@ -99,26 +109,13 @@ const CATEGORIES_DATA = [
       "Medicine", "Pharmacy", "Healthcare", "Doctor Appointment", "First Aid",
       "Beauty Salon", "Cosmetics", "Skincare", "Spa", "Fitness"
     ],
-    matcher: (item) => {
-      const text = [
-        item.name,
-        item.description,
-        item.category?.name,
-        ...(item.keywords || []),
-        ...(item.categories?.map((c) => c.name || c) || []),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      const matchWords = [
+    matcher: (item) =>
+      matchesCategory(item, ["pharmacy", "health & beauty"], [
         "health", "beauty", "cosmetic", "medicine", "pharmacy", "doctor",
         "clinic", "salon", "hair", "spa", "skincare", "fitness", "gym", "yoga",
-        "wellness", "parlor", "massage", "dental", "care", "vitamin", "saline",
-        "first aid", "supplement", "fever", "cough", "gastric", "relief", "antiseptic",
-        "bandage", "mask", "inhaler", "nursing", "physio", "ambulance", "diagnostic"
-      ];
-      return matchWords.some((w) => text.includes(w));
-    },
+        "wellness", "parlor", "massage", "dental", "vitamin", "saline",
+        "first aid", "supplement", "maxpro", "gastric", "antiseptic", "medi"
+      ]),
   },
   {
     id: "home-lifestyle",
@@ -132,24 +129,12 @@ const CATEGORIES_DATA = [
       "Furniture", "Home Decor", "Sofa", "Bed", "Home Appliances",
       "Fashion", "Clothing", "Shoes", "Watch", "Accessories"
     ],
-    matcher: (item) => {
-      const text = [
-        item.name,
-        item.description,
-        item.category?.name,
-        ...(item.keywords || []),
-        ...(item.categories?.map((c) => c.name || c) || []),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      const matchWords = [
+    matcher: (item) =>
+      matchesCategory(item, ["furniture", "home appliances", "fashion", "clothing"], [
         "furniture", "home decor", "table", "bed", "chair", "sofa", "fashion",
         "clothing", "cloth", "dress", "shirt", "pant", "shoe", "watch", "lifestyle",
-        "wardrobe", "curtain", "appliance", "interior", "decor", "fabric"
-      ];
-      return matchWords.some((w) => text.includes(w));
-    },
+        "wardrobe", "fridge", "cooker", "smart tv", "appliance", "decor"
+      ]),
   },
   {
     id: "services",
@@ -167,26 +152,11 @@ const CATEGORIES_DATA = [
       if (item.shopType === "service" || item.durationMinutes !== undefined || item.bookingCount !== undefined) {
         return true;
       }
-      const text = [
-        item.name,
-        item.description,
-        item.category?.name,
-        ...(item.keywords || []),
-        ...(item.categories?.map((c) => c.name || c) || []),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      const matchWords = [
-        "construction", "builder", "building", "contractor", "renovation", "renovate", "mason", "masonry", "tiles", "cement", "architect", "interior",
-        "repair", "electric", "plumb", "plumber", "ac", "refrigerator", "fridge", "tv", "television",
-        "washing", "oven", "microwave", "stove", "geyser", "purifier", "ips", "generator",
-        "cctv", "mobile", "phone", "computer", "laptop", "printer", "cleaning", "wash", "car",
-        "bike", "motorcycle", "cycle", "bicycle", "furniture", "sofa", "lock", "locksmith",
-        "watch", "shoe", "service", "laundry", "carpenter", "maintenance", "fix", "handyman", "technician",
-        "wifi", "broadband", "internet", "router", "fiber", "tank", "pipe", "drain", "polish"
-      ];
-      return matchWords.some((w) => text.includes(w));
+      return matchesCategory(item, ["repair services", "internet & broadband", "laundry", "construction & builder", "freelance services"], [
+        "construction", "builder", "contractor", "renovation", "mason",
+        "repair", "electrician", "plumber", "plumbing", "servicing",
+        "bike service", "car service", "laundry", "wifi", "broadband", "technician"
+      ]);
     },
   },
   {
@@ -201,24 +171,11 @@ const CATEGORIES_DATA = [
       "Gift Shop", "Handicrafts", "Painting", "Jewelry", "Flowers",
       "Books & Stationery", "Photography", "Graphic Design", "Tailoring", "Artwork"
     ],
-    matcher: (item) => {
-      const text = [
-        item.name,
-        item.description,
-        item.category?.name,
-        ...(item.keywords || []),
-        ...(item.categories?.map((c) => c.name || c) || []),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      const matchWords = [
+    matcher: (item) =>
+      matchesCategory(item, ["art", "book shop", "books", "books & stationery", "bookstore", "stationery", "education"], [
         "art", "gift", "photo", "craft", "handmade", "pottery", "paint",
-        "jewel", "flower", "stationery", "design", "print", "tailor", "decor",
-        "book", "library", "novel", "textbook", "notebook"
-      ];
-      return matchWords.some((w) => text.includes(w));
-    },
+        "jewel", "flower", "stationery", "tailor", "book", "library", "novel", "notebook"
+      ]),
   },
   {
     id: "pets-family",
@@ -232,26 +189,12 @@ const CATEGORIES_DATA = [
       "Pet Care", "Pet Food", "Cat", "Dog", "Bird",
       "Fish & Aquarium", "Veterinary", "Pet Grooming", "Baby Care", "Toys"
     ],
-    matcher: (item) => {
-      const text = [
-        item.name,
-        item.description,
-        item.category?.name,
-        ...(item.keywords || []),
-        ...(item.categories?.map((c) => c.name || c) || []),
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      const matchWords = [
-        "pet", "dog", "cat", "bird", "pigeon", "parrot", "cockatiel", "lovebird", "budgie", "budgerigar",
-        "finch", "canary", "macaw", "cockatoo", "dove", "myna", "quail", "duck", "chicken",
-        "fish", "aquarium", "vet", "grooming", "education", "tuition", "coach",
-        "toy", "baby", "kid", "child", "family", "book", "library", "stationery", "sport", "fitness",
-        "hotel", "resort", "travel"
-      ];
-      return matchWords.some((w) => text.includes(w));
-    },
+    matcher: (item) =>
+      matchesCategory(item, ["pet care", "hotel & resort", "sports & fitness", "travel agency"], [
+        "pet", "dog", "cat", "bird", "pigeon", "parrot", "cockatiel", "lovebird", "budgie",
+        "finch", "canary", "macaw", "cockatoo", "aquarium", "vet", "grooming",
+        "toy", "baby", "kid", "family"
+      ]),
   },
 ];
 

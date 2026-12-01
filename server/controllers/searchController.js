@@ -3,18 +3,34 @@ import Shop from "../models/Shop.js";
 import Product from "../models/Product.js";
 import Service from "../models/Service.js";
 import Category from "../models/Category.js";
+import User from "../models/User.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
-function textFilter(query, fields) {
-  const filter = {};
+function textFilter(query, fields, isShop = false) {
+  const conditions = [];
   const q = String(query.q || "").trim().slice(0, 80);
   if (q) {
     const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    filter.$or = fields.map((field) => ({ [field]: { $regex: escaped, $options: "i" } }));
+    conditions.push({ $or: fields.map((field) => ({ [field]: { $regex: escaped, $options: "i" } })) });
   }
-  if (query.category) filter.category = query.category;
-  if (query.minRating !== undefined) filter.rating = { $gte: Number(query.minRating) };
-  return filter;
+  if (query.category) {
+    if (isShop) {
+      conditions.push({ $or: [{ category: query.category }, { categories: query.category }] });
+    } else {
+      conditions.push({ category: query.category });
+    }
+  }
+  if (query.minRating !== undefined && query.minRating !== "") {
+    conditions.push({ rating: { $gte: Number(query.minRating) } });
+  }
+  return conditions.length > 1 ? { $and: conditions } : conditions[0] || {};
+}
+
+function getEffectivePrice(item) {
+  const dp = Number(item.discountPrice);
+  const p = Number(item.price || 0);
+  if (Number.isFinite(dp) && dp > 0 && dp < p) return dp;
+  return Number.isFinite(p) ? p : 0;
 }
 
 function escapeRegex(value) {
@@ -33,20 +49,20 @@ export const search = asyncHandler(async (req, res) => {
   }
   if (query.distance !== undefined && !hasLat) return res.status(400).json({ message: "Distance requires latitude and longitude" });
   if (query.category && !mongoose.isValidObjectId(query.category)) return res.status(400).json({ message: "Category ID is invalid" });
-  if (query.minRating !== undefined && (!Number.isFinite(Number(query.minRating)) || Number(query.minRating) < 0 || Number(query.minRating) > 5)) {
+  if (query.minRating !== undefined && query.minRating !== "" && (!Number.isFinite(Number(query.minRating)) || Number(query.minRating) < 0 || Number(query.minRating) > 5)) {
     return res.status(400).json({ message: "Minimum rating must be between 0 and 5" });
   }
   for (const key of ["minPrice", "maxPrice", "distance"]) {
-    if (query[key] !== undefined && (!Number.isFinite(Number(query[key])) || Number(query[key]) < 0)) {
+    if (query[key] !== undefined && query[key] !== "" && (!Number.isFinite(Number(query[key])) || Number(query[key]) < 0)) {
       return res.status(400).json({ message: `${key} must be a non-negative number` });
     }
   }
-  const minPrice = query.minPrice === undefined ? undefined : Number(query.minPrice);
-  const maxPrice = query.maxPrice === undefined ? undefined : Number(query.maxPrice);
+  const minPrice = query.minPrice === undefined || query.minPrice === "" ? undefined : Number(query.minPrice);
+  const maxPrice = query.maxPrice === undefined || query.maxPrice === "" ? undefined : Number(query.maxPrice);
   if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
     return res.status(400).json({ message: "Minimum price cannot exceed maximum price" });
   }
-  const types = String(query.type || "shop,product,service").split(",");
+  const types = String(query.type || "shop,product,service").split(",").filter(Boolean);
   if (types.some((value) => !["shop", "product", "service"].includes(value))) {
     return res.status(400).json({ message: "Search type must be shop, product, or service" });
   }
@@ -61,22 +77,34 @@ export const search = asyncHandler(async (req, res) => {
   for (const key of ["district", "subDistrict", "area"]) {
     if (typeof query[key] === "string" && query[key].trim()) locality[key] = query[key].trim().slice(0, 100);
   }
-  const locationTiers = [];
-  if (locality.district) locationTiers.push({ district: locality.district });
-  if (locality.subDistrict) locationTiers.unshift({ district: locality.district, subDistrict: locality.subDistrict });
-  if (locality.area) locationTiers.unshift({ district: locality.district, subDistrict: locality.subDistrict, area: locality.area });
   const shopScope = [{ status: "active" }];
-  if (query.verified === "true") shopScope.push({ verified: true });
+  if (locality.district) {
+    shopScope.push({ district: new RegExp(`^${escapeRegex(locality.district)}$`, "i") });
+  }
+  if (locality.subDistrict) {
+    shopScope.push({ subDistrict: new RegExp(`^${escapeRegex(locality.subDistrict)}$`, "i") });
+  }
+  if (locality.area) {
+    shopScope.push({ area: new RegExp(escapeRegex(locality.area), "i") });
+  }
+  if (query.verified === "true") {
+    const verifiedOwners = await User.find({
+      $or: [{ isVerified: true }, { subscriptionPlan: { $in: ["growth", "elite"] } }],
+    }).distinct("_id");
+    shopScope.push({ $or: [{ verified: true }, { owner: { $in: verifiedOwners } }] });
+  }
   if (query.location) {
     const location = escapeRegex(String(query.location).trim().slice(0, 80));
     shopScope.push({
       $or: [
         { "address.city": { $regex: location, $options: "i" } },
         { "address.region": { $regex: location, $options: "i" } },
-      ]
+        { district: { $regex: location, $options: "i" } },
+        { subDistrict: { $regex: location, $options: "i" } },
+        { area: { $regex: location, $options: "i" } },
+      ],
     });
   }
-  if (locationTiers.length) shopScope.push({ $or: locationTiers });
   if (hasLat) {
     const maxDistance = Math.min(100_000, Math.max(100, Number(query.distance) || 15_000));
     const nearby = await Shop.find({
@@ -96,36 +124,64 @@ export const search = asyncHandler(async (req, res) => {
     shopScope.push({ _id: { $in: openIds } });
   }
 
-  const searchText = textFilter(query, ["name", "description"]);
+  const searchText = textFilter(query, ["name", "description"], true);
   const shopFilter = { $and: [...shopScope, searchText] };
-  const productText = textFilter(query, ["name", "description", "keywords"]);
-  const serviceText = textFilter(query, ["name", "description", "keywords"]);
-  const productFilter = { status: "active", ...productText };
-  const serviceFilter = { status: "active", ...serviceText };
-  const price = {};
-  if (minPrice !== undefined) price.$gte = minPrice;
-  if (maxPrice !== undefined) price.$lte = maxPrice;
-  if (Object.keys(price).length) {
-    productFilter.price = price;
-    serviceFilter.price = price;
-  }
+  const productText = textFilter(query, ["name", "description", "keywords"], false);
+  const serviceText = textFilter(query, ["name", "description", "keywords"], false);
 
   const matchingShopIds = await Shop.find({ $and: shopScope }).distinct("_id");
-  productFilter.shop = { $in: matchingShopIds };
-  serviceFilter.shop = { $in: matchingShopIds };
+  const productFilter = { status: "active", shop: { $in: matchingShopIds }, ...productText };
+  const serviceFilter = { status: "active", shop: { $in: matchingShopIds }, ...serviceText };
 
-  const [shops, products, services] = await Promise.all([
-    types.includes("shop") ? Shop.find(shopFilter).populate("category categories", "name").sort({ rating: -1 }).limit(30) : [],
-    types.includes("product") ? Product.find(productFilter).populate("shop", "name slug logo verified ownerName category district subDistrict area").populate("category", "name").sort({ createdAt: -1 }).limit(30) : [],
-    types.includes("service") ? Service.find(serviceFilter).populate("shop", "name slug logo verified ownerName category district subDistrict area").populate("category", "name").sort({ rating: -1 }).limit(30) : [],
+  const [shopsRaw, productsRaw, servicesRaw] = await Promise.all([
+    types.includes("shop")
+      ? Shop.find(shopFilter).populate("category categories", "name").populate("owner", "name avatar isVerified subscriptionPlan").sort({ rating: -1 }).limit(50)
+      : [],
+    types.includes("product")
+      ? Product.find(productFilter).populate({ path: "shop", select: "name slug logo verified ownerName category district subDistrict area", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("category", "name").sort({ createdAt: -1 }).limit(60)
+      : [],
+    types.includes("service")
+      ? Service.find(serviceFilter).populate({ path: "shop", select: "name slug logo verified ownerName category district subDistrict area", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("category", "name").sort({ rating: -1 }).limit(60)
+      : [],
   ]);
-  if (locationTiers.length) {
-    const rankShop = (shop) => locality.area && shop.area?.toLowerCase() === locality.area.toLowerCase() ? 0
+
+  const filterByEffectivePrice = (list) => {
+    return list.filter((item) => {
+      const eff = getEffectivePrice(item);
+      if (minPrice !== undefined && eff < minPrice) return false;
+      if (maxPrice !== undefined && eff > maxPrice) return false;
+      if (query.onSale === "true" && !(Number(item.discountPrice) > 0 && Number(item.discountPrice) < Number(item.price || 0))) {
+        return false;
+      }
+      return true;
+    });
+  };
+
+  let shops = [...shopsRaw];
+  let products = filterByEffectivePrice(productsRaw);
+  let services = filterByEffectivePrice(servicesRaw);
+
+  const sortMode = String(query.sort || "").trim();
+  if (sortMode === "price_asc") {
+    products.sort((a, b) => getEffectivePrice(a) - getEffectivePrice(b));
+    services.sort((a, b) => getEffectivePrice(a) - getEffectivePrice(b));
+  } else if (sortMode === "price_desc") {
+    products.sort((a, b) => getEffectivePrice(b) - getEffectivePrice(a));
+    services.sort((a, b) => getEffectivePrice(b) - getEffectivePrice(a));
+  } else if (sortMode === "rating") {
+    shops.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    products.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    services.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+  } else if (sortMode === "newest") {
+    shops.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    products.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    services.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  } else if (locality.district || locality.subDistrict || locality.area) {
+    const rankShop = (shop) => locality.area && shop.area?.toLowerCase().includes(locality.area.toLowerCase()) ? 0
       : locality.subDistrict && shop.subDistrict?.toLowerCase() === locality.subDistrict.toLowerCase() ? 1 : 2;
     shops.sort((left, right) => rankShop(left) - rankShop(right));
-    const rankListing = (item) => rankShop(item.shop || {});
-    products.sort((left, right) => rankListing(left) - rankListing(right));
-    services.sort((left, right) => rankListing(left) - rankListing(right));
+    products.sort((left, right) => rankShop(left.shop || {}) - rankShop(right.shop || {}));
+    services.sort((left, right) => rankShop(left.shop || {}) - rankShop(right.shop || {}));
   }
   res.json({ results: { shops, products, services }, counts: { shops: shops.length, products: products.length, services: services.length } });
 });

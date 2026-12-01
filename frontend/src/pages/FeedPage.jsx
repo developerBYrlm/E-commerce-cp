@@ -17,6 +17,7 @@ import {
   Search,
   Building2,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useQueryClient } from "@tanstack/react-query";
@@ -26,7 +27,10 @@ import api from "../api/client";
 import { VerifiedBadge, isVerified } from "../utils/verification";
 import { Loader } from "../components/Loader";
 import { getImageUrl } from "../utils/imageUrl";
-import { BANGLADESH_DISTRICTS } from "../../../shared/bangladeshAdministrativeData.js";
+import {
+  BANGLADESH_DISTRICTS,
+  getSubDistrictsByDistrict,
+} from "../../../shared/bangladeshAdministrativeData.js";
 
 export default function FeedPage() {
   const { user } = useAuth();
@@ -35,24 +39,37 @@ export default function FeedPage() {
 
   // Queries
   const shopsQuery = useCollection("/shops", { limit: 100 });
-  const postsQuery = useCollection("/posts", { limit: 30 });
+  const postsQuery = useCollection("/posts", { limit: 50 });
+  const categoriesQuery = useCollection("/categories", { type: "shop", limit: 100 });
 
   // Community state
   const [activeTab, setActiveTab] = useState("directory"); // "directory" | "feed"
-  const [selectedDistrict, setSelectedDistrict] = useState(user?.district || "Dhaka");
+  const [selectedDistrict, setSelectedDistrict] = useState(user?.district || "all");
+  const [hasPickedDistrict, setHasPickedDistrict] = useState(false);
+  const [selectedSubDistrict, setSelectedSubDistrict] = useState("all");
+  const [selectedCategory, setSelectedCategory] = useState("all");
   const [shopTypeFilter, setShopTypeFilter] = useState("all"); // "all" | "product" | "service"
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [sortBy, setSortBy] = useState("verified"); // "verified" | "rating" | "items"
   const [searchQuery, setSearchQuery] = useState("");
+  const [postTypeFilter, setPostTypeFilter] = useState("all");
+  const [postSearch, setPostSearch] = useState("");
   const [comments, setComments] = useState({});
   const [busy, setBusy] = useState("");
 
-  // Sync initial district when user data loads
+  // Sync user's district once loaded unless user manually chose one
   useEffect(() => {
-    if (user?.district && !selectedDistrict) {
+    if (user?.district && !hasPickedDistrict) {
       setSelectedDistrict(user.district);
     }
-  }, [user?.district]);
+  }, [user?.district, hasPickedDistrict]);
 
   const allShops = shopsQuery.data?.items || [];
+  const allPosts = postsQuery.data?.items || [];
+  const categories = categoriesQuery.data?.items || [];
+
+  const subDistricts =
+    selectedDistrict && selectedDistrict !== "all" ? getSubDistrictsByDistrict(selectedDistrict) : [];
 
   // Calculate shops count per district for active indicators
   const districtCounts = useMemo(() => {
@@ -64,34 +81,81 @@ export default function FeedPage() {
     return counts;
   }, [allShops]);
 
-  // Filter shops by district, type, and keyword search
+  // Base district-matched shops before secondary type/category filters
+  const districtShops = useMemo(() => {
+    if (!selectedDistrict || selectedDistrict === "all") return allShops;
+    return allShops.filter((s) => String(s.district || "").toLowerCase() === selectedDistrict.toLowerCase());
+  }, [allShops, selectedDistrict]);
+
+  // Filter & sort shops by district, subDistrict, category, type, verified status, and keyword
   const filteredShops = useMemo(() => {
-    return allShops.filter((shop) => {
-      // District check
-      if (selectedDistrict && selectedDistrict !== "all") {
-        const d = String(shop.district || "").toLowerCase();
-        if (d !== selectedDistrict.toLowerCase()) return false;
+    const matched = districtShops.filter((shop) => {
+      if (selectedSubDistrict && selectedSubDistrict !== "all") {
+        if (String(shop.subDistrict || "").toLowerCase() !== selectedSubDistrict.toLowerCase()) return false;
       }
-      // Shop type check
+      if (selectedCategory && selectedCategory !== "all") {
+        const shopCatIds = [
+          String(shop.category?._id || shop.category || ""),
+          ...(shop.categories || []).map((c) => String(c?._id || c || "")),
+        ];
+        if (!shopCatIds.includes(selectedCategory)) return false;
+      }
       if (shopTypeFilter === "product" && shop.shopType === "service") return false;
       if (shopTypeFilter === "service" && shop.shopType !== "service") return false;
+      if (verifiedOnly && !isVerified(shop)) return false;
 
-      // Keyword search
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
-        const nameMatch = (shop.name || "").toLowerCase().includes(q);
-        const descMatch = (shop.description || "").toLowerCase().includes(q);
-        const areaMatch = (shop.area || "").toLowerCase().includes(q);
-        const subDistrictMatch = (shop.subDistrict || "").toLowerCase().includes(q);
-        const categoryMatch = (shop.category?.name || "").toLowerCase().includes(q);
-        if (!nameMatch && !descMatch && !areaMatch && !subDistrictMatch && !categoryMatch) {
-          return false;
-        }
+        const text = [
+          shop.name,
+          shop.description,
+          shop.area,
+          shop.subDistrict,
+          shop.district,
+          shop.category?.name,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!text.includes(q)) return false;
       }
-
       return true;
     });
-  }, [allShops, selectedDistrict, shopTypeFilter, searchQuery]);
+
+    return [...matched].sort((a, b) => {
+      if (sortBy === "rating") return (b.rating || 0) - (a.rating || 0) || (b.reviewCount || 0) - (a.reviewCount || 0);
+      if (sortBy === "items") {
+        const countA = (a.products?.length || 0) + (a.services?.length || 0);
+        const countB = (b.products?.length || 0) + (b.services?.length || 0);
+        return countB - countA;
+      }
+      // Verified first, then rating
+      const vDiff = Number(isVerified(b)) - Number(isVerified(a));
+      if (vDiff !== 0) return vDiff;
+      return (b.rating || 0) - (a.rating || 0);
+    });
+  }, [districtShops, selectedSubDistrict, selectedCategory, shopTypeFilter, verifiedOnly, searchQuery, sortBy]);
+
+  const filteredPosts = useMemo(() => {
+    return allPosts.filter((post) => {
+      if (postTypeFilter !== "all" && String(post.type || "").toLowerCase() !== postTypeFilter) return false;
+      if (postSearch.trim()) {
+        const q = postSearch.toLowerCase().trim();
+        const text = [post.body, post.shop?.name, post.type].filter(Boolean).join(" ").toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allPosts, postTypeFilter, postSearch]);
+
+  const resetDirectoryFilters = () => {
+    setSelectedSubDistrict("all");
+    setSelectedCategory("all");
+    setShopTypeFilter("all");
+    setVerifiedOnly(false);
+    setSortBy("verified");
+    setSearchQuery("");
+  };
 
   function handleMessageShop(shop) {
     const ownerId = shop.owner?._id || shop.owner;
@@ -171,7 +235,11 @@ async function comment(event, postId) {
               </span>
               <select
                 value={selectedDistrict}
-                onChange={(e) => setSelectedDistrict(e.target.value)}
+                onChange={(e) => {
+                  setHasPickedDistrict(true);
+                  setSelectedDistrict(e.target.value);
+                  setSelectedSubDistrict("all");
+                }}
                 className="select select-bordered rounded-2xl bg-white border-forest/20 text-forest font-bold text-sm shadow-xs focus:border-forest w-full sm:w-56"
               >
                 <option value="all">🌐 All Bangladesh Districts ({allShops.length} shops)</option>
@@ -200,7 +268,11 @@ async function comment(event, postId) {
               .map(([district, count]) => (
                 <button
                   key={district}
-                  onClick={() => setSelectedDistrict(district)}
+                  onClick={() => {
+                    setHasPickedDistrict(true);
+                    setSelectedDistrict(district);
+                    setSelectedSubDistrict("all");
+                  }}
                   className={`btn btn-xs rounded-full font-bold transition flex items-center gap-1 ${selectedDistrict.toLowerCase() === district.toLowerCase()
                       ? "bg-forest text-white shadow-xs"
                       : "bg-white text-forest border border-forest/15 hover:bg-forest/10"
@@ -211,7 +283,11 @@ async function comment(event, postId) {
                 </button>
               ))}
             <button
-              onClick={() => setSelectedDistrict("all")}
+              onClick={() => {
+                setHasPickedDistrict(true);
+                setSelectedDistrict("all");
+                setSelectedSubDistrict("all");
+              }}
               className={`btn btn-xs rounded-full font-bold transition ${selectedDistrict === "all" ? "bg-forest text-white" : "bg-white text-slate-600 border border-slate-200"
                 }`}
             >
@@ -247,7 +323,7 @@ async function comment(event, postId) {
           <MessageCircle size={16} />
           <span>Noticeboard & Stories (নোটিস ও পোস্ট)</span>
           <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs text-slate-700">
-            {postsQuery.data?.items?.length || 0}
+            {filteredPosts.length}
           </span>
         </button>
       </div>
@@ -265,45 +341,103 @@ async function comment(event, postId) {
     {/* TAB 1: DISTRICT SHOPS DIRECTORY (LIST FORMAT) */}
     {activeTab === "directory" && (
       <div className="mt-6 space-y-6">
-        {/* Filter Bar: Shop Type & Search Input */}
-        <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          {/* Shop Type Selector */}
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => setShopTypeFilter("all")}
-              className={`btn btn-sm rounded-full ${shopTypeFilter === "all" ? "bg-forest text-white" : "border-slate-200 bg-white text-slate-600"
-                }`}
-            >
-              All Shops ({filteredShops.length})
-            </button>
-            <button
-              onClick={() => setShopTypeFilter("product")}
-              className={`btn btn-sm rounded-full ${shopTypeFilter === "product"
-                  ? "bg-emerald-700 text-white"
-                  : "border-slate-200 bg-white text-emerald-800"
-                }`}
-            >
-              <ShoppingBag size={14} /> Product Selling
-            </button>
-            <button
-              onClick={() => setShopTypeFilter("service")}
-              className={`btn btn-sm rounded-full ${shopTypeFilter === "service" ? "bg-sky-700 text-white" : "border-slate-200 bg-white text-sky-800"
-                }`}
-            >
-              <Wrench size={14} /> Service Providing
-            </button>
+        {/* Multi-Criteria Filter Bar: Type, Verified, Category, Upazila, Sort & Search */}
+        <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Shop Type & Verified Pills */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setShopTypeFilter("all")}
+                className={`btn btn-sm rounded-full ${shopTypeFilter === "all" ? "bg-forest text-white" : "border-slate-200 bg-white text-slate-600"}`}
+              >
+                All Shops ({districtShops.length})
+              </button>
+              <button
+                onClick={() => setShopTypeFilter("product")}
+                className={`btn btn-sm rounded-full ${shopTypeFilter === "product" ? "bg-emerald-700 text-white" : "border-slate-200 bg-white text-emerald-800"}`}
+              >
+                <ShoppingBag size={14} /> Product Selling
+              </button>
+              <button
+                onClick={() => setShopTypeFilter("service")}
+                className={`btn btn-sm rounded-full ${shopTypeFilter === "service" ? "bg-sky-700 text-white" : "border-slate-200 bg-white text-sky-800"}`}
+              >
+                <Wrench size={14} /> Service Providing
+              </button>
+              <button
+                type="button"
+                onClick={() => setVerifiedOnly(!verifiedOnly)}
+                className={`btn btn-sm rounded-full ${verifiedOnly ? "border-0 bg-blue-600 text-white" : "border-slate-200 bg-white text-blue-700"}`}
+              >
+                <BadgeCheck size={14} /> Verified Only
+              </button>
+            </div>
+
+            {/* Quick in-directory keyword search input */}
+            <div className="relative min-w-[240px] flex-1 sm:max-w-xs">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter by shop name or area…"
+                className="input input-sm input-bordered w-full rounded-xl pl-9 bg-cream text-xs text-forest focus:outline-none"
+              />
+            </div>
           </div>
 
-          {/* Quick in-directory keyword search input */}
-          <div className="relative min-w-[240px] flex-1 sm:max-w-xs">
-            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by shop name or area…"
-              className="input input-sm input-bordered w-full rounded-xl pl-9 bg-cream text-xs text-forest focus:outline-none"
-            />
+          <div className="grid gap-2.5 sm:grid-cols-4 border-t border-slate-100 pt-3">
+            {/* Category Filter */}
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="select select-bordered select-sm rounded-xl bg-cream text-xs"
+            >
+              <option value="all">All Business Categories</option>
+              {categories.map((cat) => (
+                <option key={cat._id} value={cat._id}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+
+            {/* Sub-district Filter */}
+            <select
+              disabled={!selectedDistrict || selectedDistrict === "all"}
+              value={selectedSubDistrict}
+              onChange={(e) => setSelectedSubDistrict(e.target.value)}
+              className="select select-bordered select-sm rounded-xl bg-cream text-xs disabled:opacity-60"
+            >
+              <option value="all">
+                {selectedDistrict && selectedDistrict !== "all" ? `All Upazilas in ${selectedDistrict}` : "Select a district for Upazilas"}
+              </option>
+              {subDistricts.map((sub) => (
+                <option key={sub} value={sub}>
+                  {sub}
+                </option>
+              ))}
+            </select>
+
+            {/* Sort By */}
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="select select-bordered select-sm rounded-xl bg-cream text-xs"
+            >
+              <option value="verified">Sort: Verified &amp; Featured</option>
+              <option value="rating">Sort: Highest Rated</option>
+              <option value="items">Sort: Most Products/Services</option>
+            </select>
+
+            {(selectedSubDistrict !== "all" || selectedCategory !== "all" || shopTypeFilter !== "all" || verifiedOnly || searchQuery) && (
+              <button
+                type="button"
+                onClick={resetDirectoryFilters}
+                className="btn btn-sm rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold"
+              >
+                <X size={13} /> Reset Filters
+              </button>
+            )}
           </div>
         </div>
 
@@ -438,27 +572,37 @@ async function comment(event, postId) {
           <div className="rounded-3xl border border-dashed border-forest/20 bg-white p-12 text-center">
             <Store className="mx-auto text-emerald-700" size={36} />
             <h3 className="mt-4 font-extrabold text-forest text-xl">
-              No shops registered in {selectedDistrict} yet
+              {districtShops.length > 0
+                ? "No shops match the selected filters"
+                : `No shops registered in ${selectedDistrict === "all" ? "this view" : selectedDistrict} yet`}
             </h3>
             <p className="mt-2 text-sm text-slate-500 max-w-md mx-auto">
-              Be the pioneer business owner to join LocalSphere from {selectedDistrict}, or explore shops in another district!
+              {districtShops.length > 0
+                ? "Try resetting your category, upazila, or search filters to view more shops."
+                : `Be the pioneer business owner to join LocalSphere from ${selectedDistrict}, or explore shops in another district!`}
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
+              {districtShops.length > 0 && (
+                <button
+                  onClick={resetDirectoryFilters}
+                  className="btn btn-sm rounded-full border-0 bg-forest text-white"
+                >
+                  Reset Filters
+                </button>
+              )}
               <button
-                onClick={() => setSelectedDistrict("Dhaka")}
-                className="btn btn-sm rounded-full border-0 bg-forest text-white"
-              >
-                View Dhaka Shops ({districtCounts["Dhaka"] || 0})
-              </button>
-              <button
-                onClick={() => setSelectedDistrict("all")}
+                onClick={() => {
+                  setHasPickedDistrict(true);
+                  setSelectedDistrict("all");
+                  setSelectedSubDistrict("all");
+                }}
                 className="btn btn-sm rounded-full border-slate-200 bg-white text-forest"
               >
                 View All Districts ({allShops.length})
               </button>
               {user?.role === "owner" && (
                 <Link to="/dashboard" className="btn btn-sm rounded-full bg-lime text-forest font-bold">
-                  Add Shop in {selectedDistrict}
+                  Add Shop
                 </Link>
               )}
             </div>
@@ -470,13 +614,47 @@ async function comment(event, postId) {
     {/* TAB 2: COMMUNITY NOTICEBOARD & STORIES */}
     {activeTab === "feed" && (
       <div className="mt-6 space-y-6">
+        {/* Noticeboard Post Filters */}
+        <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: "all", label: `All Posts (${allPosts.length})` },
+              { id: "offer", label: "Offers" },
+              { id: "update", label: "Updates" },
+              { id: "announcement", label: "Announcements" },
+              { id: "arrival", label: "New Arrivals" },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setPostTypeFilter(t.id)}
+                className={`btn btn-xs sm:btn-sm rounded-full ${
+                  postTypeFilter === t.id ? "bg-forest text-white" : "border-slate-200 bg-white text-slate-600"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={postSearch}
+              onChange={(e) => setPostSearch(e.target.value)}
+              placeholder="Search posts or shops…"
+              className="input input-sm input-bordered w-full rounded-xl pl-8 bg-cream text-xs text-forest focus:outline-none"
+            />
+          </div>
+        </div>
+
         {postsQuery.isLoading ? (
           <Loader label="Finding the latest local stories…" />
         ) : postsQuery.isError ? (
           <div className="rounded-2xl bg-red-50 p-5 text-red-700">{postsQuery.error.message}</div>
-        ) : postsQuery.data?.items?.length ? (
+        ) : filteredPosts.length ? (
           <div className="space-y-5">
-            {postsQuery.data.items.map((post) => (
+            {filteredPosts.map((post) => (
               <article
                 key={post._id}
                 className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm"
