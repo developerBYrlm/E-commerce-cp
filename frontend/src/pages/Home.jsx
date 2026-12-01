@@ -1027,29 +1027,29 @@ export default function Home() {
                       fallbackIcon={Sparkles}
                     />
                     <div className="px-2 pb-2 pt-4">
-                      <div className="flex items-center justify-between gap-1">
-                        <p className="truncate font-bold text-forest flex items-center gap-1.5">
-                          <span className="truncate">{item.name}</span>
-                          {isVerified(item) && <VerifiedBadge size={14} title="Verified Product" />}
-                        </p>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {user && calculateLocationScore(item, user) >= 500 && (
-                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 border border-emerald-200">
-                              📍 In your area
-                            </span>
-                          )}
-                          {item.soldCount > 0 && (
-                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
-                              🔥 {item.soldCount} sold
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                      <p className="truncate font-bold text-forest flex items-center gap-1.5">
+                        <span className="truncate">{item.name}</span>
+                        {isVerified(item) && <VerifiedBadge size={14} title="Verified Product" />}
+                      </p>
                       <p className="mt-1 text-sm text-slate-500 flex items-center gap-1.5">
                         <span className="truncate">{item.shop?.ownerName || item.shop?.name || "Independent maker"}</span>
                         {isVerified(item.shop) && <VerifiedBadge size={13} title="Verified Shop" />}
                       </p>
-                      <p className="mt-1 truncate text-xs text-slate-400">
+                      {(Boolean(user && calculateLocationScore(item, user) >= 500) || item.soldCount > 0) && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {user && calculateLocationScore(item, user) >= 500 && (
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                              📍 In your area
+                            </span>
+                          )}
+                          {item.soldCount > 0 && (
+                            <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
+                              🔥 {item.soldCount} sold
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <p className="mt-1.5 truncate text-xs text-slate-400">
                         {[item.shop?.category?.name, item.shop?.area, item.shop?.subDistrict, item.shop?.district]
                           .filter(Boolean)
                           .join(" · ")}
@@ -1119,29 +1119,29 @@ export default function Home() {
                       fallbackIcon={Store}
                     />
                     <div className="px-2 pb-2 pt-4">
-                      <div className="flex items-center justify-between gap-1">
-                        <p className="truncate font-bold text-forest flex items-center gap-1.5">
-                          <span className="truncate">{item.name}</span>
-                          {isVerified(item) && <VerifiedBadge size={14} title="Verified Service" />}
-                        </p>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {user && calculateLocationScore(item, user) >= 500 && (
-                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 border border-emerald-200">
-                              📍 In your area
-                            </span>
-                          )}
-                          {item.bookingCount > 0 && (
-                            <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
-                              ⭐ {item.bookingCount} booked
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                      <p className="truncate font-bold text-forest flex items-center gap-1.5">
+                        <span className="truncate">{item.name}</span>
+                        {isVerified(item) && <VerifiedBadge size={14} title="Verified Service" />}
+                      </p>
                       <p className="mt-1 text-sm text-slate-500 flex items-center gap-1.5">
                         <span className="truncate">{item.shop?.name || "Local professional"}</span>
                         {isVerified(item.shop) && <VerifiedBadge size={13} title="Verified Shop" />}
                       </p>
-                      <p className="mt-1 truncate text-xs text-slate-400">
+                      {(Boolean(user && calculateLocationScore(item, user) >= 500) || item.bookingCount > 0) && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {user && calculateLocationScore(item, user) >= 500 && (
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                              📍 In your area
+                            </span>
+                          )}
+                          {item.bookingCount > 0 && (
+                            <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
+                              ⭐ {item.bookingCount} booked
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <p className="mt-1.5 truncate text-xs text-slate-400">
                         {[item.shop?.category?.name, item.shop?.area, item.shop?.subDistrict, item.shop?.district]
                           .filter(Boolean)
                           .join(" · ")}

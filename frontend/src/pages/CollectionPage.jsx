@@ -517,52 +517,64 @@ function ItemCard({ item, kind, isNearby = false }) {
   return (
     <Link
       to={`/${route}/${item._id}`}
-      className="group overflow-hidden rounded-[24px] border border-forest/5 bg-white shadow-[0_8px_30px_rgba(22,42,32,.04)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_rgba(22,42,32,.12)]"
+      className="group flex flex-col overflow-hidden rounded-[24px] border border-forest/5 bg-white shadow-[0_8px_30px_rgba(22,42,32,.04)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_rgba(22,42,32,.12)]"
     >
       <ProductImageSlider
         images={item.images}
         alt={item.name}
-        className="h-52 w-full"
+        className="h-52 w-full shrink-0"
         rounded="rounded-none"
         imageClassName="object-cover transition duration-500 group-hover:scale-105"
         fallbackIcon={Sparkles}
       />
-      <div className="p-5">
+      <div className="flex flex-1 flex-col p-5">
         <div className="flex items-center justify-between gap-2">
-          <p className="truncate text-xs font-semibold uppercase tracking-wide text-emerald-700 flex items-center gap-1.5">
+          <p className="min-w-0 truncate text-xs font-semibold uppercase tracking-wide text-emerald-700 flex items-center gap-1.5">
             <span className="truncate">{item.shop?.name || (kind === "products" ? "Local shop" : "Local expert")}</span>
             {isVerified(item.shop || item) && <VerifiedBadge size={13} title="Verified Shop" />}
           </p>
-          <div className="flex items-center gap-2">
-            {isNearby && (
-              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
-                📍 In your area
-              </span>
-            )}
-            {kind === "products" && item.soldCount > 0 && (
-              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
-                🔥 {item.soldCount} sold
-              </span>
-            )}
-            {kind === "services" && item.bookingCount > 0 && (
-              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
-                ⭐ {item.bookingCount} booked
-              </span>
-            )}
-            <span className="flex items-center gap-1 text-xs font-semibold text-forest">
-              <Star size={13} className="fill-amber-400 text-amber-400" />
-              {Number(item.rating || 0).toFixed(1)}
-            </span>
-          </div>
+          <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-forest">
+            <Star size={13} className="fill-amber-400 text-amber-400" />
+            {Number(item.rating || 0).toFixed(1)}
+          </span>
         </div>
 
         <h2 className="mt-2 truncate text-lg font-bold text-forest flex items-center gap-1.5">
           <span className="truncate">{item.name}</span>
           {isVerified(item) && <VerifiedBadge size={16} title="Verified Listing" />}
         </h2>
-        <p className="mt-1 line-clamp-2 min-h-10 text-sm text-slate-500">{item.description}</p>
 
-        <div className="mt-4 flex items-baseline">
+        {(isNearby || item.shop?.area || item.shop?.subDistrict || (kind === "products" && item.soldCount > 0) || (kind === "services" && item.bookingCount > 0)) && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {isNearby && (
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                📍 In your area
+              </span>
+            )}
+            {(item.shop?.area || item.shop?.subDistrict) && (
+              <span className="inline-flex max-w-full items-center gap-1 truncate text-[11px] font-medium text-slate-500">
+                <MapPin size={11} className="shrink-0 text-emerald-700" />
+                <span className="truncate">{[item.shop?.area, item.shop?.subDistrict].filter(Boolean).join(", ")}</span>
+              </span>
+            )}
+            {kind === "products" && item.soldCount > 0 && (
+              <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
+                🔥 {item.soldCount} sold
+              </span>
+            )}
+            {kind === "services" && item.bookingCount > 0 && (
+              <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
+                ⭐ {item.bookingCount} booked
+              </span>
+            )}
+          </div>
+        )}
+
+        {item.description?.trim() && (
+          <p className="mt-2 line-clamp-2 text-sm text-slate-500">{item.description}</p>
+        )}
+
+        <div className="mt-auto pt-4 flex items-baseline">
           <span className="text-lg font-extrabold text-forest">
             {item.isNegotiable ? (
               <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-700">
@@ -578,7 +590,7 @@ function ItemCard({ item, kind, isNearby = false }) {
           </span>
         </div>
 
-        <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-sm">
+        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 text-sm">
           {user?.role !== "owner" && (
             <button
               type="button"
