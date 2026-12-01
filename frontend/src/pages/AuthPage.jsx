@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
-import { ArrowLeft, ArrowRight, Compass, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import toast from "react-hot-toast";
 import api from "../api/client";
@@ -9,6 +9,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useCollection } from "../hooks/useApi";
 import LocationFields from "../components/LocationFields";
 import ModernAuthLoader from "../components/ModernAuthLoader";
+import BrandLogo from "../components/BrandLogo";
 
 const MIN_LOADING_TIME = 1500;
 
@@ -204,7 +205,9 @@ export default function AuthPage({ mode = "login" }) {
 
   return <div className="mx-auto grid min-h-[75vh] max-w-7xl items-center gap-10 px-5 py-12 lg:grid-cols-2 lg:px-8">
     <div className="hidden overflow-hidden rounded-[32px] bg-forest p-10 text-white lg:block">
-      <Link to="/" className="inline-flex items-center gap-2 font-bold"><Compass className="text-lime" /> localsphere</Link>
+      <Link to="/" className="inline-flex items-center">
+        <BrandLogo size="md" variant="dark" />
+      </Link>
       <div className="mt-20 max-w-lg"><p className="text-xs font-bold uppercase tracking-[.2em] text-lime">Good things are closer</p><h1 className="mt-4 text-5xl font-extrabold leading-tight tracking-tight">{registerMode ? "Your next chapter is just around the corner." : "Your neighborhood, right where you left it."}</h1><p className="mt-5 leading-7 text-white/65">Meet the people, places, and independent businesses that make your local community feel like home.</p></div>
       <div className="mt-16 rounded-2xl bg-white/10 p-5"><p className="text-sm leading-6 text-white/85">“Found my new favorite bakery and booked a bike tune-up in one afternoon. Love having the neighborhood in one place.”</p><p className="mt-3 text-xs font-semibold text-lime">— Maya, LocalSphere neighbor</p></div>
     </div>

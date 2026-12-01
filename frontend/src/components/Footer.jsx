@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowUpRight, Compass, LogOut } from "lucide-react";
+import { ArrowUpRight, LogOut } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import BrandLogo from "./BrandLogo";
 import toast from "react-hot-toast";
 
 export default function Footer() {
@@ -21,8 +22,8 @@ export default function Footer() {
     <footer className="bg-forest text-white">
       <div className="mx-auto grid max-w-7xl gap-10 px-5 py-14 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr] lg:px-8">
         <div>
-          <Link to="/" className="inline-flex items-center gap-2 text-xl font-bold">
-            <Compass className="text-lime" /> localsphere
+          <Link to="/" className="inline-flex items-center">
+            <BrandLogo size="md" variant="dark" />
           </Link>
           <p className="mt-4 max-w-xs text-sm leading-6 text-white/65">
             Good things are closer than you think. Meet the independent businesses that make your neighborhood.

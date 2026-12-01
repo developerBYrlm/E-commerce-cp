@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
-import { ShieldCheck, Compass } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
+import { BrandMark } from "./BrandLogo";
 
 export default function ModernAuthLoader({ mode = "login", step = 1 }) {
   const isRegister = mode === "register";
@@ -32,7 +33,7 @@ export default function ModernAuthLoader({ mode = "login", step = 1 }) {
         >
           <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-forest text-lime">
             {isRegister ? (
-              <Compass className="h-7 w-7 text-lime animate-pulse" />
+              <BrandMark className="h-9 w-9 animate-pulse" variant="dark" />
             ) : (
               <ShieldCheck className="h-7 w-7 text-lime animate-pulse" />
             )}

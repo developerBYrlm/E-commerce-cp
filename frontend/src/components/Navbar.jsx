@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useCart } from "../contexts/CartContext";
 import { useLiveLocation } from "../contexts/LiveLocationContext";
+import BrandLogo from "./BrandLogo";
 import toast from "react-hot-toast";
 
 const links = [
@@ -33,9 +34,8 @@ export default function Navbar() {
   }
   return <header className="sticky top-0 z-40 border-b border-forest/10 bg-cream/90 backdrop-blur-xl">
     <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between gap-5 px-5 lg:px-8">
-      <Link to="/" className="flex shrink-0 items-center gap-2.5 text-forest">
-        <span className="grid h-10 w-10 place-items-center rounded-2xl bg-forest text-lime"><Compass size={22} /></span>
-        <span className="text-xl font-extrabold tracking-tight">local<span className="text-emerald-600">sphere</span></span>
+      <Link to="/" className="flex shrink-0 items-center">
+        <BrandLogo size="md" variant={dark ? "dark" : "light"} />
       </Link>
       <nav className="hidden items-center gap-1.5 lg:gap-2 md:flex">
         {links.map(([label, path]) => (

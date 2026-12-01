@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-170 -174 340 352">
+  <defs>
+    <linearGradient id="pinShell" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1B3D30" />
+      <stop offset="100%" stop-color="#0E241C" />
+    </linearGradient>
+    <linearGradient id="rightFace" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M 0 -164 C -94 -164, -158 -98, -158 -6 C -158 76, -34 152, 0 166 C 34 152, 158 76, 158 -6 C 158 -98, 94 -164, 0 -164 Z"
+    fill="url(#pinShell)"
+  />
+  <circle cx="0" cy="-14" r="118" fill="#F5F7F2" />
+  <polygon points="0,-106 86,-56 0,-6 -86,-56" fill="#D2F36B" stroke="#1B3D30" stroke-width="5" stroke-linejoin="round" />
+  <polygon points="-86,-56 0,-6 0,92 -86,42" fill="#1B3D30" stroke="#1B3D30" stroke-width="5" stroke-linejoin="round" />
+  <polygon points="0,-6 86,-56 86,42 0,92" fill="url(#rightFace)" stroke="#1B3D30" stroke-width="5" stroke-linejoin="round" />
+  <path d="M -56 -15 L -56 33 L -26 50" fill="none" stroke="#F5F7F2" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 56 -15 L 26 2 L 26 24 L 56 7 L 56 30 L 26 47" fill="none" stroke="#F5F7F2" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="0" cy="-56" r="11" fill="#1B3D30" />
+</svg>

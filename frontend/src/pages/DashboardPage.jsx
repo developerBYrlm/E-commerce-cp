@@ -68,6 +68,7 @@ import { printOrderInvoice, printBookingVoucher } from "../utils/printDocument";
 import LocationFields from "../components/LocationFields";
 import MapView from "../components/MapView";
 import FindMePanel from "../components/FindMePanel";
+import { BrandMark } from "../components/BrandLogo";
 import MessagesPage from "./MessagesPage";
 import { PRODUCT_KEYWORDS, SERVICE_KEYWORDS } from "../../../shared/catalogOptions.js";
 
@@ -943,7 +944,7 @@ function ThreeDVisitingCardModal({ item, shop, isOpen, onClose, onEdit }) {
             {/* Bottom Metallic Visiting Card Footer Bar */}
             <div className="border-t border-slate-100 pt-3 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 -mx-6 -mb-6 p-4 rounded-b-[22px]">
               <div className="flex items-center gap-2">
-                <CreditCard size={15} className="text-slate-400" />
+                <BrandMark className="h-5 w-5" />
                 <span className="text-[11px] font-bold text-slate-500">
                   LocalSphere Smart Neighborhood Commerce
                 </span>
