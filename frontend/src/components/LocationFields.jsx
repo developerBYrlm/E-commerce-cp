@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BANGLADESH_DIVISIONS,
   BANGLADESH_ADMINISTRATIVE_DATA,
@@ -7,6 +7,7 @@ import {
   getSubDistrictsByDistrict,
   getSuggestedAreas,
 } from "../../../shared/bangladeshAdministrativeData.js";
+import { resolveEntityCoordinates } from "../../../shared/bangladeshCoordinates.js";
 import { MapPin, Navigation, Sparkles } from "lucide-react";
 import LocationPickerMap from "./LocationPickerMap";
 
@@ -15,17 +16,92 @@ export default function LocationFields({
   onChange,
   includeAddress = true,
   includeMapPicker = true,
+  defaultMapOpen = false,
   required = true,
   addressRequired = false,
   compact = false,
 }) {
   const [selectedDivisionFilter, setSelectedDivisionFilter] = useState("");
-  const [showMapPicker, setShowMapPicker] = useState(false);
-
   const hasSavedCoordinates =
     Array.isArray(value.location?.coordinates) &&
     value.location.coordinates.length === 2 &&
     Boolean(value.location.coordinates[0] || value.location.coordinates[1]);
+
+  const [showMapPicker, setShowMapPicker] = useState(
+    Boolean(defaultMapOpen || hasSavedCoordinates || value.district)
+  );
+  const [pinMode, setPinMode] = useState(hasSavedCoordinates ? "manual" : "auto");
+  const [geocoding, setGeocoding] = useState(false);
+  const userToggledMapRef = useRef(false);
+  const latestValueRef = useRef(value);
+  const onChangeRef = useRef(onChange);
+  latestValueRef.current = value;
+  onChangeRef.current = onChange;
+
+  useEffect(() => {
+    if (value.district && !userToggledMapRef.current) {
+      setShowMapPicker(true);
+    }
+  }, [value.district]);
+
+  // Debounced live Nominatim geocoding when user types an address/area
+  const locationTextSignature = `${value.district || ""}|${value.subDistrict || ""}|${value.area || ""}|${value.address || ""}`;
+
+  useEffect(() => {
+    if (!includeMapPicker || pinMode !== "auto" || !value.district) return undefined;
+    const areaOrStreet = String(value.address || value.area || "").trim();
+    if (!areaOrStreet) return undefined;
+
+    let cancelled = false;
+    const controller = typeof window.AbortController === "function" ? new window.AbortController() : null;
+    const timer = setTimeout(async () => {
+      setGeocoding(true);
+      const queries = [
+        [value.address, value.area, value.subDistrict, value.district, "Bangladesh"].filter(Boolean).join(", "),
+        [value.area, value.subDistrict, value.district, "Bangladesh"].filter(Boolean).join(", "),
+      ].filter((q, idx, arr) => q && arr.indexOf(q) === idx);
+
+      for (const query of queries) {
+        if (cancelled) break;
+        try {
+          const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=bd&limit=1&q=${encodeURIComponent(query)}`;
+          const res = await fetch(url, {
+            signal: controller?.signal,
+            headers: { Accept: "application/json" },
+          });
+          if (!res.ok) continue;
+          const matches = await res.json();
+          if (!cancelled && Array.isArray(matches) && matches[0]) {
+            const lat = Number(matches[0].lat);
+            const lng = Number(matches[0].lon);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+              onChangeRef.current?.({
+                ...latestValueRef.current,
+                location: {
+                  type: "Point",
+                  coordinates: [Number(lng.toFixed(6)), Number(lat.toFixed(6))],
+                },
+              });
+              setGeocoding(false);
+              return;
+            }
+          }
+        } catch (err) {
+          if (err?.name === "AbortError") {
+            setGeocoding(false);
+            return;
+          }
+        }
+      }
+      if (!cancelled) setGeocoding(false);
+    }, 650);
+
+    return () => {
+      cancelled = true;
+      controller?.abort();
+      clearTimeout(timer);
+    };
+  }, [locationTextSignature, includeMapPicker, pinMode, value.district, value.subDistrict, value.area, value.address]);
 
   // Determine current division from value or filter
   const currentDivision =
@@ -65,14 +141,37 @@ export default function LocationFields({
       }
     }
 
-    if (field === "subDistrict") {
-      // Keep area if typed or clear if switching
-      if (!suggestedAreas.includes(value.area)) {
-        // user can keep custom area
+    if (field === "location") {
+      const hasZero =
+        next?.coordinates &&
+        next.coordinates[0] === 0 &&
+        next.coordinates[1] === 0;
+      setPinMode(hasZero ? "auto" : "manual");
+      if (hasZero) {
+        const resolved = resolveEntityCoordinates(nextValue, { withJitter: false });
+        if (resolved) {
+          nextValue.location = { type: "Point", coordinates: [resolved.lng, resolved.lat] };
+        }
+      }
+    } else if (["district", "subDistrict", "area"].includes(field) && pinMode === "auto") {
+      const resolved = resolveEntityCoordinates(nextValue, { withJitter: false });
+      if (resolved) {
+        nextValue.location = { type: "Point", coordinates: [resolved.lng, resolved.lat] };
       }
     }
 
     onChange(nextValue);
+  }
+
+  function handleSyncPinToTyped() {
+    setPinMode("auto");
+    const resolved = resolveEntityCoordinates(value, { withJitter: false });
+    if (resolved) {
+      onChange({
+        ...value,
+        location: { type: "Point", coordinates: [resolved.lng, resolved.lat] },
+      });
+    }
   }
 
   function handleDivisionFilterChange(div) {
@@ -294,7 +393,10 @@ export default function LocationFields({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => setShowMapPicker((prev) => !prev)}
+                        onClick={() => {
+                          userToggledMapRef.current = true;
+                          setShowMapPicker((prev) => !prev);
+                        }}
                         className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
                           showMapPicker || hasSavedCoordinates
                             ? "border-emerald-300 bg-emerald-50 text-emerald-800"
@@ -320,6 +422,9 @@ export default function LocationFields({
                       <div className="mt-2.5">
                         <LocationPickerMap
                           value={value}
+                          pinMode={pinMode}
+                          geocoding={geocoding}
+                          onSyncToTyped={handleSyncPinToTyped}
                           onSelectCoordinates={(geoPoint) => setField("location", geoPoint)}
                         />
                       </div>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MapContainer, Marker, TileLayer, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { Crosshair, MapPin, RotateCcw } from "lucide-react";
+import { Crosshair, MapPin, RefreshCw, RotateCcw } from "lucide-react";
 import toast from "react-hot-toast";
 import { BANGLADESH_CENTER, resolveEntityCoordinates } from "../../../shared/bangladeshCoordinates.js";
 
@@ -13,12 +13,12 @@ const pickerPinIcon = L.divIcon({
   iconAnchor: [16, 16],
 });
 
-function MapClickAndCenter({ center, onPick }) {
+function MapClickAndCenter({ center, zoomTarget, onPick }) {
   const map = useMap();
 
   useEffect(() => {
-    map.setView(center, map.getZoom(), { animate: true });
-  }, [map, center]);
+    map.setView(center, zoomTarget || map.getZoom(), { animate: true });
+  }, [map, center, zoomTarget]);
 
   useMapEvents({
     click(e) {
@@ -29,7 +29,13 @@ function MapClickAndCenter({ center, onPick }) {
   return null;
 }
 
-export default function LocationPickerMap({ value = {}, onSelectCoordinates }) {
+export default function LocationPickerMap({
+  value = {},
+  pinMode = "auto",
+  geocoding = false,
+  onSelectCoordinates,
+  onSyncToTyped,
+}) {
   const [detecting, setDetecting] = useState(false);
 
   const savedCoords = useMemo(() => {
@@ -51,6 +57,7 @@ export default function LocationPickerMap({ value = {}, onSelectCoordinates }) {
   }, [value.district, value.subDistrict, value.area]);
 
   const markerPosition = savedCoords ? [savedCoords.lat, savedCoords.lng] : fallbackCenter;
+  const zoomTarget = savedCoords ? (value.address || value.area ? 15 : 13) : value.subDistrict ? 13 : value.district ? 11 : 7;
 
   function emitCoordinates(lat, lng) {
     onSelectCoordinates?.({
@@ -86,16 +93,33 @@ export default function LocationPickerMap({ value = {}, onSelectCoordinates }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-forest/15 bg-white shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-cream/60 px-3.5 py-2.5">
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <MapPin size={14} className="text-emerald-700" />
-          <span className="font-bold text-forest">Click map or drag pin to set exact GPS</span>
+          <span className="font-bold text-forest">
+            {geocoding
+              ? "Locating typed address on map..."
+              : pinMode === "manual"
+                ? "Custom pinned location (click or drag to adjust)"
+                : "Auto-pinned to your written location"}
+          </span>
           {savedCoords && (
             <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
               {savedCoords.lat.toFixed(4)}° N, {savedCoords.lng.toFixed(4)}° E
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {pinMode === "manual" && onSyncToTyped && (
+            <button
+              type="button"
+              onClick={onSyncToTyped}
+              className="btn btn-xs rounded-full border border-forest/20 bg-white text-forest hover:bg-forest hover:text-white"
+              title="Move pin back to match written address"
+            >
+              <RefreshCw size={11} />
+              <span>Pin to Address</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleDetectGps}
@@ -105,7 +129,7 @@ export default function LocationPickerMap({ value = {}, onSelectCoordinates }) {
             <Crosshair size={12} />
             <span>{detecting ? "Detecting..." : "Use My GPS"}</span>
           </button>
-          {savedCoords && (
+          {savedCoords && pinMode === "manual" && (
             <button
               type="button"
               onClick={handleClearPin}
@@ -119,12 +143,12 @@ export default function LocationPickerMap({ value = {}, onSelectCoordinates }) {
       </div>
 
       <div className="relative z-0">
-        <MapContainer center={markerPosition} zoom={savedCoords ? 15 : 12} className="h-60 w-full">
+        <MapContainer center={markerPosition} zoom={zoomTarget} className="h-60 w-full">
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
-          <MapClickAndCenter center={markerPosition} onPick={emitCoordinates} />
+          <MapClickAndCenter center={markerPosition} zoomTarget={zoomTarget} onPick={emitCoordinates} />
           <Marker
             position={markerPosition}
             icon={pickerPinIcon}

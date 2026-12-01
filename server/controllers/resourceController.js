@@ -3,7 +3,7 @@ import Notification from "../models/Notification.js";
 import Shop from "../models/Shop.js";
 import Category from "../models/Category.js";
 import User from "../models/User.js";
-import { isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
+import { ensureGeoPointOrFallback, isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 function escapeRegex(value) {
@@ -286,13 +286,31 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
       }
       const ownership = ownerField === "shop" ? {} : ownerField ? { [ownerField]: req.user.id || req.user._id } : {};
       let input = { ...req.body, ...ownership };
+      let backfillOwnerProfileLocation = false;
       if (Model.modelName === "Shop" && req.user.role !== "admin") {
         const categories = input.categories || req.user.shopCategories || [];
         if (!Array.isArray(categories) || !categories.length || categories.length > 10 || categories.some((id) => !mongoose.isValidObjectId(id))) return res.status(400).json({ message: "Select between 1 and 10 valid business categories" });
         const validCategories = await Category.countDocuments({ _id: { $in: categories }, type: { $in: ["shop", "all"] } });
         if (validCategories !== new Set(categories.map(String)).size) return res.status(400).json({ message: "Choose valid business categories" });
+
+        // Lock shop location to owner's fixed profile location if complete; otherwise validate input & sync back to profile
+        const ownerHasFixedLocation = Boolean(
+          req.user.district && req.user.subDistrict && req.user.area && req.user.address?.trim()
+        );
+        if (ownerHasFixedLocation) {
+          input.district = req.user.district;
+          input.subDistrict = req.user.subDistrict;
+          input.area = req.user.area;
+          input.address = req.user.address;
+          input.extendedAddress = req.user.extendedAddress || input.extendedAddress || "";
+          input.location = ensureGeoPointOrFallback(req.user);
+        } else {
+          backfillOwnerProfileLocation = true;
+        }
+
         if (!isValidBangladeshLocation(input)) return res.status(400).json({ message: "Choose a valid Bangladesh district and sub-district, then enter your area" });
         if (typeof input.phone !== "string" || !input.phone.trim() || typeof input.address !== "string" || !input.address.trim()) return res.status(400).json({ message: "A primary phone number and full address are required for a business profile" });
+        const resolvedGeo = ensureGeoPointOrFallback(input);
         const slug = input.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
         input = {
           ...input,
@@ -308,7 +326,7 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
           followers: [],
           products: [],
           services: [],
-          location: normalizeGeoPoint(input.location) || { type: "Point", coordinates: [0, 0] },
+          location: resolvedGeo,
           address: { street: input.address || "", city: input.area, region: input.subDistrict, country: "Bangladesh" },
         };
       }
@@ -335,7 +353,18 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
       }
       const item = await Model.create(input);
       if (Model.modelName === "Shop" && req.user?.id) {
-        await mongoose.model("User").findByIdAndUpdate(req.user.id, { $addToSet: { shops: item._id } });
+        const userUpdate = { $addToSet: { shops: item._id } };
+        if (backfillOwnerProfileLocation) {
+          userUpdate.$set = {
+            district: item.district,
+            subDistrict: item.subDistrict,
+            area: item.area,
+            address: item.address?.street || "",
+            extendedAddress: item.extendedAddress || "",
+            location: item.location,
+          };
+        }
+        await mongoose.model("User").findByIdAndUpdate(req.user.id, userUpdate);
       }
       if (Model.modelName === "Product" && item.shop) {
         await Shop.findByIdAndUpdate(item.shop, { $addToSet: { products: item._id } });
@@ -363,27 +392,53 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
         }
         const current = await Model.findOne({ _id: req.params.id, ...scopedFilter(req) });
         if (!current) return res.status(404).json({ message: "Resource not found or not editable" });
-        if (["district", "subDistrict", "area"].some((key) => changes[key] !== undefined)
-          && !isValidBangladeshLocation({ district: changes.district ?? current.district, subDistrict: changes.subDistrict ?? current.subDistrict, area: changes.area ?? current.area })) {
-          return res.status(400).json({ message: "Choose a valid Bangladesh district and sub-district, then enter your area" });
-        }
-        if (changes.area) changes.address = { ...current.address?.toObject?.(), city: changes.area, region: changes.subDistrict ?? current.subDistrict, country: "Bangladesh" };
-        const allowedFields = ["name", "shopType", "categories", "category", "description", "logo", "coverImage", "ownerName", "phone", "phoneSecondary", "email", "district", "subDistrict", "area", "extendedAddress", "address", "location", "openingHours"];
-        if (changes.location !== undefined) {
-          const normalized = normalizeGeoPoint(changes.location);
-          if (!normalized) return res.status(400).json({ message: "Shop coordinates are invalid" });
-          changes.location = normalized;
-        }
-        for (const key of Object.keys(changes)) if (!allowedFields.includes(key)) delete changes[key];
-        if (typeof changes.address === "string") {
+        const ownerHasFixedLocation = Boolean(req.user.district && req.user.subDistrict && req.user.area && req.user.address?.trim());
+        if (ownerHasFixedLocation) {
+          // Owner business location is fixed to Owner Profile & synced cleanly from Profile Settings
+          for (const key of ["district", "subDistrict", "area", "extendedAddress", "address", "location"]) {
+            delete changes[key];
+          }
+          changes.district = req.user.district;
+          changes.subDistrict = req.user.subDistrict;
+          changes.area = req.user.area;
+          changes.extendedAddress = req.user.extendedAddress || "";
           changes.address = {
-            ...current.address?.toObject?.(),
-            street: changes.address,
-            city: changes.area ?? current.area,
-            region: changes.subDistrict ?? current.subDistrict,
+            street: req.user.address || "",
+            city: req.user.area,
+            region: req.user.subDistrict,
             country: "Bangladesh",
           };
+          changes.location = ensureGeoPointOrFallback(req.user);
+        } else {
+          if (["district", "subDistrict", "area"].some((key) => changes[key] !== undefined)
+            && !isValidBangladeshLocation({ district: changes.district ?? current.district, subDistrict: changes.subDistrict ?? current.subDistrict, area: changes.area ?? current.area })) {
+            return res.status(400).json({ message: "Choose a valid Bangladesh district and sub-district, then enter your area" });
+          }
+          if (changes.area) changes.address = { ...current.address?.toObject?.(), city: changes.area, region: changes.subDistrict ?? current.subDistrict, country: "Bangladesh" };
+          if (changes.location !== undefined) {
+            const normalized = normalizeGeoPoint(changes.location);
+            if (!normalized) return res.status(400).json({ message: "Shop coordinates are invalid" });
+            changes.location = normalized;
+          } else {
+            changes.location = ensureGeoPointOrFallback({
+              district: changes.district ?? current.district,
+              subDistrict: changes.subDistrict ?? current.subDistrict,
+              area: changes.area ?? current.area,
+              location: current.location,
+            });
+          }
+          if (typeof changes.address === "string") {
+            changes.address = {
+              ...current.address?.toObject?.(),
+              street: changes.address,
+              city: changes.area ?? current.area,
+              region: changes.subDistrict ?? current.subDistrict,
+              country: "Bangladesh",
+            };
+          }
         }
+        const allowedFields = ["name", "shopType", "categories", "category", "description", "logo", "coverImage", "ownerName", "phone", "phoneSecondary", "email", "district", "subDistrict", "area", "extendedAddress", "address", "location", "openingHours"];
+        for (const key of Object.keys(changes)) if (!allowedFields.includes(key)) delete changes[key];
       }
       if (["Product", "Service"].includes(Model.modelName) && req.user.role !== "admin") {
         const allowedFields = Model.modelName === "Product"

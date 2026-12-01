@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Compass,
   Heart,
+  LocateFixed,
   MapPin,
   MessageSquare,
   MoveUpRight,
@@ -415,7 +416,16 @@ export default function Home() {
             </div>
 
             {/* Quick feature checklist */}
-            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs text-slate-500">
+            <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2.5 text-xs text-slate-500">
+              {user?.role === "customer" && (
+                <Link
+                  to="/find-me"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-forest px-3.5 py-1.5 font-bold text-lime shadow-sm transition hover:bg-forest/90"
+                >
+                  <LocateFixed size={13} />
+                  <span>Find Me Live (Around Home)</span>
+                </Link>
+              )}
               <a
                 href="#live-neighborhood-map"
                 className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100/80 px-3 py-1 font-bold text-emerald-900 transition hover:bg-forest hover:text-white"

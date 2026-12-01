@@ -8,6 +8,7 @@ import {
   getAllDivisions,
   getDistrictsByDivision,
 } from "../../shared/bangladeshAdministrativeData.js";
+import { resolveEntityCoordinates } from "../../shared/bangladeshCoordinates.js";
 
 export function isValidBangladeshLocation({ district, subDistrict, area } = {}) {
   if (typeof district !== "string" || typeof subDistrict !== "string") return false;
@@ -56,6 +57,28 @@ export function normalizeGeoPoint(locationInput) {
     type: "Point",
     coordinates: [Number(lng.toFixed(6)), Number(lat.toFixed(6))],
   };
+}
+
+export function ensureGeoPointOrFallback(input = {}) {
+  const normalized = normalizeGeoPoint(input.location);
+  if (normalized && (normalized.coordinates[0] !== 0 || normalized.coordinates[1] !== 0)) {
+    return normalized;
+  }
+  const resolved = resolveEntityCoordinates(
+    {
+      district: input.district,
+      subDistrict: input.subDistrict,
+      area: input.area,
+    },
+    { withJitter: false }
+  );
+  if (resolved) {
+    return {
+      type: "Point",
+      coordinates: [Number(resolved.lng.toFixed(6)), Number(resolved.lat.toFixed(6))],
+    };
+  }
+  return { type: "Point", coordinates: [0, 0] };
 }
 
 export {

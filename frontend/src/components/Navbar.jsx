@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { Bell, Compass, MapPin, Menu, Moon, ShoppingBag, Store, Sun, X } from "lucide-react";
+import { Bell, Compass, LocateFixed, MapPin, Menu, Moon, ShoppingBag, Store, Sun, X } from "lucide-react";
 import { useEffect } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useCart } from "../contexts/CartContext";
+import { useLiveLocation } from "../contexts/LiveLocationContext";
 import toast from "react-hot-toast";
 
 const links = [
@@ -17,6 +18,7 @@ const links = [
 export default function Navbar() {
   const { user, logout } = useAuth();
   const { itemCount } = useCart();
+  const { liveCoords } = useLiveLocation();
   const [open, setOpen] = useState(false);
   const [dark, setDark] = useState(() => localStorage.getItem("localsphere-theme") === "dark");
   const navigate = useNavigate();
@@ -56,6 +58,21 @@ export default function Navbar() {
       <div className="hidden items-center gap-3 sm:flex">
         <button className="btn btn-ghost btn-circle btn-sm" onClick={() => setDark(!dark)} aria-label={`Switch to ${dark ? "light" : "dark"} mode`}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
         <button className="btn btn-ghost btn-sm gap-2 rounded-full text-slate-600" onClick={() => navigate("/shops?view=map")} title="Explore Nearby Shops on Map"><MapPin size={16} /> Nearby Map</button>
+        {user?.role === "customer" && (
+          <Link
+            to="/find-me"
+            className={`btn btn-sm gap-1.5 rounded-full border transition ${
+              liveCoords
+                ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                : "border-forest/15 bg-white text-forest hover:bg-forest hover:text-white"
+            }`}
+            title="Use live GPS to see nearby shops, products & services around your home"
+          >
+            <LocateFixed size={15} className={liveCoords ? "text-emerald-600" : ""} />
+            <span>Find Me</span>
+            {liveCoords && <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />}
+          </Link>
+        )}
         <Link to="/cart" className="btn btn-ghost btn-circle btn-sm relative" aria-label={`Shopping cart, ${itemCount} items`}><ShoppingBag size={18} />{itemCount > 0 && <span className="badge badge-sm absolute -right-1 -top-1 border-0 bg-lime text-forest">{itemCount}</span>}</Link>
         {user ? <div className="dropdown dropdown-end">
           <button tabIndex={0} className="btn btn-sm h-10 gap-2 rounded-full bg-white px-2.5 normal-case text-forest shadow-sm">
@@ -116,7 +133,13 @@ export default function Navbar() {
             <span>{label}</span>
           </NavLink>
         ))}
-        {user ? <><Link onClick={() => setOpen(false)} to="/dashboard" className="px-3 py-3 font-medium">Dashboard</Link><Link onClick={() => setOpen(false)} to="/messages" className="px-3 py-3 font-medium">Messages</Link><Link onClick={() => setOpen(false)} to="/notifications" className="px-3 py-3 font-medium">Notifications</Link><Link onClick={() => setOpen(false)} to="/cart" className="px-3 py-3 font-medium">Cart ({itemCount})</Link><button className="px-3 py-3 text-left font-medium" onClick={handleLogout}>Sign out</button></> : <Link onClick={() => setOpen(false)} to="/login" className="px-3 py-3 font-medium">Log in / Sign up</Link>}</div>
+        {user ? <>
+          {user.role === "customer" && (
+            <Link onClick={() => setOpen(false)} to="/find-me" className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 font-bold text-emerald-800">
+              <LocateFixed size={16} /> Find Me (Live Nearby GPS)
+            </Link>
+          )}
+          <Link onClick={() => setOpen(false)} to="/dashboard" className="px-3 py-3 font-medium">Dashboard</Link><Link onClick={() => setOpen(false)} to="/messages" className="px-3 py-3 font-medium">Messages</Link><Link onClick={() => setOpen(false)} to="/notifications" className="px-3 py-3 font-medium">Notifications</Link><Link onClick={() => setOpen(false)} to="/cart" className="px-3 py-3 font-medium">Cart ({itemCount})</Link><button className="px-3 py-3 text-left font-medium" onClick={handleLogout}>Sign out</button></> : <Link onClick={() => setOpen(false)} to="/login" className="px-3 py-3 font-medium">Log in / Sign up</Link>}</div>
     </div>}
   </header>;
 }

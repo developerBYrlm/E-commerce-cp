@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
+import { Circle, MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
 import { Link } from "react-router-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -148,6 +148,7 @@ export default function MapView({
   singleItem = false,
   compact = false,
   userCoordinates = null,
+  radiusKm = null,
   showControls = true,
   emptyMessage = "No items match the current location filters.",
 }) {
@@ -170,10 +171,10 @@ export default function MapView({
   }, [liveGps, userCoordinates, user]);
 
   const resolvedPoints = useMemo(() => {
-    return items
+    const raw = items
       .map((item) => {
         const kind = detectKind(item, defaultKind);
-        const coords = resolveEntityCoordinates(item, { withJitter: !singleItem });
+        const coords = resolveEntityCoordinates(item, { withJitter: false });
         if (!coords) return null;
         return {
           id: `${kind}-${item._id || item.slug || item.name}`,
@@ -183,6 +184,28 @@ export default function MapView({
         };
       })
       .filter(Boolean);
+
+    if (singleItem || raw.length <= 1) return raw;
+
+    // Spiderfy only pins sharing the exact same coordinate spot so multiple items from 1 shop remain clickable
+    const bucketCounts = new Map();
+    return raw.map((entry) => {
+      const coordKey = `${entry.coords.lat.toFixed(5)},${entry.coords.lng.toFixed(5)}`;
+      const index = bucketCounts.get(coordKey) || 0;
+      bucketCounts.set(coordKey, index + 1);
+      if (index === 0) return entry;
+
+      const angle = ((index * 137.5) * Math.PI) / 180;
+      const ringOffset = 0.00018 * Math.ceil(index / 6);
+      return {
+        ...entry,
+        coords: {
+          ...entry.coords,
+          lat: Number((entry.coords.lat + Math.sin(angle) * ringOffset).toFixed(6)),
+          lng: Number((entry.coords.lng + Math.cos(angle) * ringOffset).toFixed(6)),
+        },
+      };
+    });
   }, [items, defaultKind, singleItem]);
 
   const typeCounts = useMemo(() => {
@@ -363,11 +386,26 @@ export default function MapView({
             singleItem={singleItem}
           />
 
+          {effectiveUserPoint && radiusKm && Number.isFinite(Number(radiusKm)) && Number(radiusKm) > 0 && (
+            <Circle
+              center={[effectiveUserPoint.lat, effectiveUserPoint.lng]}
+              radius={Number(radiusKm) * 1000}
+              pathOptions={{
+                color: "#2563eb",
+                fillColor: "#3b82f6",
+                fillOpacity: 0.09,
+                weight: 1.5,
+                dashArray: "6 6",
+              }}
+            />
+          )}
+
           {effectiveUserPoint && (
             <Marker position={[effectiveUserPoint.lat, effectiveUserPoint.lng]} icon={userLocationIcon}>
               <Popup>
                 <div className="p-0.5 text-xs font-semibold text-forest">
                   📍 {effectiveUserPoint.label || "Your Location"}
+                  {radiusKm ? ` (${radiusKm} km radius)` : ""}
                 </div>
               </Popup>
             </Marker>

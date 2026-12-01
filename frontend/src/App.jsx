@@ -13,6 +13,7 @@ const CartPage = lazy(() => import("./pages/CartPage"));
 const MessagesPage = lazy(() => import("./pages/MessagesPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const PaymentResultPage = lazy(() => import("./pages/PaymentResultPage"));
+const FindMePage = lazy(() => import("./pages/FindMePage"));
 import { Loader } from "./components/Loader";
 import { useAuth } from "./contexts/AuthContext";
 import api from "./api/client";
@@ -82,6 +83,7 @@ export default function App() {
     <Route path="services/:id" element={<DetailPage kind="services" />} />
     <Route path="feed" element={<FeedPage />} />
     <Route path="feed/:id" element={<FeedPage />} />
+    <Route path="find-me" element={<SessionGate roles={["customer"]}><FindMePage /></SessionGate>} />
     <Route path="dashboard" element={<RoleDashboard />} />
     <Route path="orders" element={<RoleDashboard tab="orders" />} />
     <Route path="bookings" element={<RoleDashboard tab="bookings" />} />

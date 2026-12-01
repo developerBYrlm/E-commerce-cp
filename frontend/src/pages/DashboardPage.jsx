@@ -49,6 +49,8 @@ import {
   Video,
   Film,
   Pencil,
+  Lock,
+  LocateFixed,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useQueryClient } from "@tanstack/react-query";
@@ -64,6 +66,8 @@ import { formatCurrency } from "../utils/currency";
 import { getImageUrl } from "../utils/imageUrl";
 import { printOrderInvoice, printBookingVoucher } from "../utils/printDocument";
 import LocationFields from "../components/LocationFields";
+import MapView from "../components/MapView";
+import FindMePanel from "../components/FindMePanel";
 import MessagesPage from "./MessagesPage";
 import { PRODUCT_KEYWORDS, SERVICE_KEYWORDS } from "../../../shared/catalogOptions.js";
 
@@ -263,6 +267,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
   const tabs = customer
     ? [
       ["overview", "Overview", Activity],
+      ["find-me", "Find Me (Live)", LocateFixed],
       ["inbox", "Inbox", Mail],
       ["profile", "Profile & settings", Settings2],
       ["following", "Following", Users],
@@ -516,6 +521,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
         )}
         {tab === "shop" && (
           <ShopManagement
+            user={user}
             shops={shops}
             products={products}
             services={services}
@@ -525,6 +531,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
               setTargetShopFilter(shopId);
               setTab(type === "service" ? "services" : "products");
             }}
+            onEditProfileLocation={() => setTab("profile")}
             isProActive={isProActive}
           />
         )}
@@ -574,6 +581,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
         {tab === "users" && admin && <AdminManagement resource="users" />}
         {tab === "categories" && admin && <CategoryManagement />}
         {tab === "wishlist" && <WishlistPanel toggleWishlist={toggleWishlist} />}
+        {tab === "find-me" && customer && <FindMePanel embedded />}
         {tab === "following" && customer && (
           <FollowingPanel followShop={followShop} followService={followService} />
         )}
@@ -1141,7 +1149,7 @@ function DeviceMultiImagePicker({
 
 // ----------------- SHOP MANAGEMENT & CREATION -----------------
 
-function ShopManagement({ shops, products, services, productSalesMap, serviceBookingsMap, onManageShop, isProActive }) {
+function ShopManagement({ user, shops, products, services, productSalesMap, serviceBookingsMap, onManageShop, onEditProfileLocation, isProActive }) {
   const [filterType, setFilterType] = useState("all"); // "all", "product", "service"
   const [editingId, setEditingId] = useState("");
   const [viewingShopId, setViewingShopId] = useState("");
@@ -1347,7 +1355,15 @@ function ShopManagement({ shops, products, services, productSalesMap, serviceBoo
                 {/* Edit Form */}
                 {editingId === shop._id && (
                   <div className="p-4 sm:p-6 border-t border-slate-200 bg-slate-50/50">
-                    <ShopEditForm shop={shop} onDone={() => setEditingId("")} />
+                    <ShopEditForm
+                      shop={shop}
+                      user={user}
+                      onEditProfileLocation={() => {
+                        setEditingId("");
+                        onEditProfileLocation?.();
+                      }}
+                      onDone={() => setEditingId("")}
+                    />
                   </div>
                 )}
 
@@ -1509,18 +1525,98 @@ function ShopManagement({ shops, products, services, productSalesMap, serviceBoo
 
       {/* Create New Shop Form */}
       <div className="mt-8">
-        <ShopCreateForm onShopCreated={() => setFilterType("all")} />
+        <ShopCreateForm
+          user={user}
+          onEditProfileLocation={onEditProfileLocation}
+          onShopCreated={() => setFilterType("all")}
+        />
       </div>
     </div>
   );
 }
 
-function ShopCreateForm({ onShopCreated }) {
+function FixedOwnerLocationCard({ user, shop, onEditProfileLocation }) {
+  const source = shop?.district ? shop : user;
+  const fullAddr = [
+    source?.extendedAddress,
+    typeof source?.address === "string" ? source.address : source?.address?.street,
+    source?.area,
+    source?.subDistrict,
+    source?.district,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const mapItem = {
+    ...(source || {}),
+    _id: shop?._id || user?.id || "owner-loc",
+    name: shop?.name || user?.name || "Business Location",
+  };
+
+  return (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="grid h-7 w-7 place-items-center rounded-lg bg-forest text-lime">
+            <Lock size={14} />
+          </span>
+          <div>
+            <p className="text-xs font-extrabold text-forest">
+              Fixed Business Location (Synced with Owner Profile)
+            </p>
+            <p className="text-[11px] text-slate-600">
+              Your Shops, Services, and Products stay pinned to this fixed address. Update it in Profile Settings to move all listings together.
+            </p>
+          </div>
+        </div>
+        {onEditProfileLocation && (
+          <button
+            type="button"
+            onClick={onEditProfileLocation}
+            className="btn btn-xs rounded-full border border-forest/20 bg-white text-forest hover:bg-forest hover:text-white"
+          >
+            <Settings2 size={12} /> Edit Location in Profile →
+          </button>
+        )}
+      </div>
+
+      <p className="flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-forest border border-emerald-100">
+        <MapPin size={14} className="shrink-0 text-emerald-700" />
+        <span>{fullAddr || "Location not set"}</span>
+      </p>
+
+      <MapView
+        items={[mapItem]}
+        defaultKind="shop"
+        singleItem
+        compact
+        showControls={false}
+        heightClass="h-44"
+      />
+    </div>
+  );
+}
+
+function ShopCreateForm({ user, onEditProfileLocation, onShopCreated }) {
   const categories = useCollection("/categories", { type: "shop", limit: 100 });
   const [shopType, setShopType] = useState("product");
   const [logoFile, setLogoFile] = useState(null);
   const [coverFile, setCoverFile] = useState(null);
-  const [location, setLocation] = useState({});
+  const ownerHasFixedLocation = Boolean(
+    user?.district && user?.subDistrict && user?.area && user?.address?.trim()
+  );
+  const [location, setLocation] = useState(() =>
+    ownerHasFixedLocation
+      ? {
+          district: user.district,
+          subDistrict: user.subDistrict,
+          area: user.area,
+          address: user.address,
+          extendedAddress: user.extendedAddress || "",
+          location: user.location,
+        }
+      : {}
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const queryClient = useQueryClient();
 
@@ -1648,7 +1744,11 @@ function ShopCreateForm({ onShopCreated }) {
       </div>
 
       <div className="mt-5">
-        <LocationFields value={location} onChange={setLocation} addressRequired />
+        {ownerHasFixedLocation ? (
+          <FixedOwnerLocationCard user={user} onEditProfileLocation={onEditProfileLocation} />
+        ) : (
+          <LocationFields value={location} onChange={setLocation} addressRequired />
+        )}
       </div>
 
       <fieldset className="mt-5">
@@ -1675,12 +1775,15 @@ function ShopCreateForm({ onShopCreated }) {
   );
 }
 
-function ShopEditForm({ shop, onDone }) {
+function ShopEditForm({ shop, user, onEditProfileLocation, onDone }) {
   const queryClient = useQueryClient();
   const categories = useCollection("/categories", { type: "shop", limit: 100 });
   const [logoFile, setLogoFile] = useState(null);
   const [coverFile, setCoverFile] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const ownerHasFixedLocation = Boolean(
+    user?.district && user?.subDistrict && user?.area && user?.address?.trim()
+  );
   const [location, setLocation] = useState({
     district: shop.district || "",
     subDistrict: shop.subDistrict || "",
@@ -1710,7 +1813,10 @@ function ShopEditForm({ shop, onDone }) {
         values.coverImage = await uploadFileToBackend(coverFile, "owners");
       }
 
-      await api.patch(`/shops/${shop._id}`, { ...values, ...location, categories: selectedCategories });
+      const payload = ownerHasFixedLocation
+        ? { ...values, categories: selectedCategories }
+        : { ...values, ...location, categories: selectedCategories };
+      await api.patch(`/shops/${shop._id}`, payload);
       await queryClient.invalidateQueries({ queryKey: ["/shops"] });
       toast.success("Business profile updated");
       onDone();
@@ -1775,7 +1881,11 @@ function ShopEditForm({ shop, onDone }) {
         </label>
       </div>
 
-      <LocationFields value={location} onChange={setLocation} />
+      {ownerHasFixedLocation ? (
+        <FixedOwnerLocationCard user={user} shop={shop} onEditProfileLocation={onEditProfileLocation} />
+      ) : (
+        <LocationFields value={location} onChange={setLocation} />
+      )}
 
       <fieldset>
         <legend className="mb-2 text-xs font-semibold text-forest">Business categories</legend>
@@ -1925,7 +2035,12 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
               ))}
             </div>
           </div>
-          <span className="text-xs text-slate-400">{filteredItems.length} listed</span>
+          <div className="flex flex-col items-end gap-0.5">
+            <span className="text-xs text-slate-400">{filteredItems.length} listed</span>
+            <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+              <MapPin size={11} /> Pinned to your shop&apos;s fixed profile location
+            </span>
+          </div>
         </div>
       )}
 
@@ -3499,6 +3614,7 @@ function ReportManagement() {
 }
 
 function ProfileSettings({ user, updateProfile }) {
+  const queryClient = useQueryClient();
   const categories = useCollection("/categories", { type: "shop", limit: 100 });
   const [location, setLocation] = useState({
     district: user.district || "",
@@ -3508,6 +3624,16 @@ function ProfileSettings({ user, updateProfile }) {
     extendedAddress: user.extendedAddress || "",
     location: user.location,
   });
+  useEffect(() => {
+    setLocation({
+      district: user.district || "",
+      subDistrict: user.subDistrict || "",
+      area: user.area || "",
+      address: user.address || "",
+      extendedAddress: user.extendedAddress || "",
+      location: user.location,
+    });
+  }, [user.district, user.subDistrict, user.area, user.address, user.extendedAddress, user.location]);
   const [selectedCategories, setSelectedCategories] = useState((user.shopCategories || []).map(String));
   async function save(event) {
     event.preventDefault();
@@ -3522,7 +3648,18 @@ function ProfileSettings({ user, updateProfile }) {
         ...location,
         ...(user.role === "owner" ? { shopCategories: selectedCategories } : {}),
       });
-      toast.success("Profile updated");
+      if (user.role === "owner") {
+        await queryClient.invalidateQueries({ queryKey: ["/shops"] });
+        await queryClient.invalidateQueries({ queryKey: ["/products"] });
+        await queryClient.invalidateQueries({ queryKey: ["/services"] });
+        await queryClient.invalidateQueries({ queryKey: ["/search"] });
+        await queryClient.invalidateQueries({ queryKey: ["/posts"] });
+      }
+      toast.success(
+        user.role === "owner"
+          ? "Profile & fixed business location updated across all your shops, products & services"
+          : "Profile updated"
+      );
     } catch (error) {
       toast.error(error.message);
     }
@@ -3541,7 +3678,23 @@ function ProfileSettings({ user, updateProfile }) {
           <Field name="email" label="Email" type="email" defaultValue={user.email} required />
           <Field name="phone" label="Phone" defaultValue={user.phone} />
         </div>
-        <LocationFields value={location} onChange={setLocation} addressRequired={user.role === "owner"} />
+        {user.role === "owner" && (
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950 flex items-start gap-2">
+            <Lock size={15} className="mt-0.5 shrink-0 text-emerald-700" />
+            <div>
+              <p className="font-extrabold text-forest">Fixed Business Location &amp; Map Pin</p>
+              <p className="mt-0.5 text-slate-600">
+                Type your area/address below and the map pin updates automatically. Saving updates your fixed location across all your <strong>Shops, Services, and Products</strong>.
+              </p>
+            </div>
+          </div>
+        )}
+        <LocationFields
+          value={location}
+          onChange={setLocation}
+          addressRequired={user.role === "owner"}
+          defaultMapOpen={user.role === "owner"}
+        />
         {user.role === "owner" && (
           <fieldset>
             <legend className="mb-2 text-xs font-semibold text-forest">Business categories</legend>

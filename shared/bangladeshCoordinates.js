@@ -210,7 +210,7 @@ function hashSeed(input) {
 export function resolveEntityCoordinates(entity, options = {}) {
   if (!entity || typeof entity !== "object") return null;
 
-  const { withJitter = true } = options;
+  const { withJitter = false } = options;
   const shop = entity.shop && typeof entity.shop === "object" ? entity.shop : entity;
 
   // 1. Check exact GeoJSON coordinates ([lng, lat]) on entity or parent shop

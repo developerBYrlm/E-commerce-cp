@@ -6,16 +6,28 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import crypto from "node:crypto";
 import mongoose from "mongoose";
 import { sendAccountEmail } from "../utils/email.js";
-import { isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
+import { ensureGeoPointOrFallback, isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
 import Category from "../models/Category.js";
 
 export const updateProfile = asyncHandler(async (req, res) => {
   const allowed = ["name", "avatar", "phone", "district", "subDistrict", "area", "address", "extendedAddress"];
   for (const key of allowed) if (req.body[key] !== undefined) req.user[key] = req.body[key];
+  const locationFieldsTouched = ["district", "subDistrict", "area", "address", "extendedAddress", "location"].some(
+    (key) => req.body[key] !== undefined
+  );
   if (req.body.location !== undefined) {
     const normalized = normalizeGeoPoint(req.body.location);
     if (!normalized) return res.status(400).json({ message: "Location coordinates are invalid" });
-    req.user.location = normalized;
+    req.user.location =
+      normalized.coordinates[0] === 0 && normalized.coordinates[1] === 0
+        ? ensureGeoPointOrFallback(req.user)
+        : normalized;
+  } else if (locationFieldsTouched) {
+    req.user.location = ensureGeoPointOrFallback({
+      district: req.user.district,
+      subDistrict: req.user.subDistrict,
+      area: req.user.area,
+    });
   }
   if (req.user.role === "owner" && ["phone", "address"].some((key) => req.body[key] !== undefined && !String(req.body[key]).trim())) {
     return res.status(400).json({ message: "Shop owner profile requires a primary phone and full address" });
@@ -54,6 +66,27 @@ export const updateProfile = asyncHandler(async (req, res) => {
     await Shop.updateMany({ owner: req.user._id }, {
       $set: { categories: req.user.shopCategories, category: req.user.shopCategories[0] },
     });
+  }
+  if (req.user.role === "owner" && locationFieldsTouched) {
+    const syncedLocation = ensureGeoPointOrFallback(req.user);
+    await Shop.updateMany(
+      { owner: req.user._id },
+      {
+        $set: {
+          district: req.user.district || "",
+          subDistrict: req.user.subDistrict || "",
+          area: req.user.area || "",
+          extendedAddress: req.user.extendedAddress || "",
+          address: {
+            street: req.user.address || "",
+            city: req.user.area || "",
+            region: req.user.subDistrict || "",
+            country: "Bangladesh",
+          },
+          location: syncedLocation,
+        },
+      }
+    );
   }
   res.json({ user: {
     id: req.user.id, _id: req.user.id, name: req.user.name, email: req.user.email, role: req.user.role,

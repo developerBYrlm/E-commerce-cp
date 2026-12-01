@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "react-hot-toast";
 import { AuthProvider } from "./contexts/AuthContext";
 import { CartProvider } from "./contexts/CartContext";
+import { LiveLocationProvider } from "./contexts/LiveLocationContext";
 import App from "./App";
 import "./styles.css";
 
@@ -16,9 +17,11 @@ ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <CartProvider>
-          <BrowserRouter><App /><Toaster position="top-right" toastOptions={{ duration: 3500 }} /></BrowserRouter>
-        </CartProvider>
+        <LiveLocationProvider>
+          <CartProvider>
+            <BrowserRouter><App /><Toaster position="top-right" toastOptions={{ duration: 3500 }} /></BrowserRouter>
+          </CartProvider>
+        </LiveLocationProvider>
       </AuthProvider>
     </QueryClientProvider>
   </React.StrictMode>,

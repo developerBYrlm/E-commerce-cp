@@ -7,7 +7,7 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { signToken } from "../utils/token.js";
 import { sendAccountEmail } from "../utils/email.js";
 import Category from "../models/Category.js";
-import { isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
+import { ensureGeoPointOrFallback, isValidBangladeshLocation } from "../utils/bangladeshLocation.js";
 
 const clientAppUrl = process.env.CLIENT_APP_URL || (process.env.CLIENT_URL || "http://localhost:5173").split(",")[0].trim();
 
@@ -64,7 +64,12 @@ export const register = asyncHandler(async (req, res) => {
   }
   if (await User.exists({ email })) return res.status(409).json({ message: "An account with that email already exists" });
   const rawToken = crypto.randomBytes(32).toString("hex");
-  const safeLocation = normalizeGeoPoint(req.body.location) || { type: "Point", coordinates: [0, 0] };
+  const safeLocation = ensureGeoPointOrFallback({
+    district: req.body.district,
+    subDistrict: req.body.subDistrict,
+    area: req.body.area,
+    location: req.body.location,
+  });
   const user = await User.create({
     name, email, password, role,
     phone: req.body.phone || "",
