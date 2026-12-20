@@ -70,7 +70,7 @@ export const getInbox = asyncHandler(async (req, res) => {
     _id: { $in: Array.from(otherUserIds) },
     status: "active",
   })
-    .select("name avatar role email district area")
+    .select("name avatar role uid email district area")
     .lean();
 
   const userMap = new Map(users.map((u) => [String(u._id), u]));
@@ -127,6 +127,7 @@ export const getInbox = asyncHandler(async (req, res) => {
       _id: conv._id,
       participant: {
         _id: otherUser._id,
+        uid: otherUser.uid || "",
         name: otherUser.name,
         avatar: otherUser.avatar,
         role: otherUser.role,
@@ -186,7 +187,7 @@ export const getOrInitiateConversation = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "You cannot start a conversation with yourself" });
   }
 
-  const recipient = await User.findById(recipientId).select("name avatar role status").lean();
+  const recipient = await User.findById(recipientId).select("name avatar role uid status").lean();
   if (!recipient || recipient.status !== "active") {
     return res.status(404).json({ message: "Recipient user not found or unavailable" });
   }
@@ -198,19 +199,24 @@ export const getOrInitiateConversation = asyncHandler(async (req, res) => {
 
   if (!conversation) {
     // ENFORCE BUSINESS POLICY:
-    // Only customers can initiate conversations with shop owners!
-    // Shop owners cannot initiate conversations with customers or other shop owners.
-    if (req.user.role === "owner") {
-      return res.status(403).json({
-        message: "Shop owners can only reply to customer inquiries, and cannot initiate new chats with other owners or customers.",
-      });
+    // Users cannot initiate a conversation with themselves
+    if (String(recipient._id) === String(currentUserId)) {
+      return res.status(400).json({ message: "You cannot message your own account" });
     }
 
-    // Customers can only initiate with shop owners (or admins)
-    if (recipient.role !== "owner" && recipient.role !== "admin") {
-      return res.status(403).json({
-        message: "Customers can only initiate conversations with shop owners.",
-      });
+    // Admin can directly initiate an Inbox chat with any Shop Owner or Customer.
+    // Customers & Shop Owners cannot initiate direct Inbox chats with Admin for support (must use Live Support).
+    if (req.user.role !== "admin") {
+      if (recipient.role === "admin") {
+        return res.status(403).json({
+          message: "For support or help, please use Customer Support or Shop Owner Support Live Chat at the bottom of the page.",
+        });
+      }
+      if (recipient.role !== "owner") {
+        return res.status(403).json({
+          message: "Conversations can only be initiated with shop owners.",
+        });
+      }
     }
 
     conversation = await Conversation.create({
@@ -241,6 +247,7 @@ export const getOrInitiateConversation = asyncHandler(async (req, res) => {
       _id: conversation._id,
       participant: {
         _id: recipient._id,
+        uid: recipient.uid || "",
         name: recipient.name,
         avatar: recipient.avatar,
         role: recipient.role,
@@ -375,20 +382,24 @@ export const sendMessage = asyncHandler(async (req, res) => {
     });
 
     if (!conversation) {
-      // Role enforcement check
-      if (req.user.role === "owner") {
-        return res.status(403).json({
-          message: "Shop owners can only reply to customer inquiries, and cannot initiate new chats with other owners or customers.",
-        });
+      if (String(recipientId) === sUserId) {
+        return res.status(400).json({ message: "You cannot message your own account" });
       }
       const recipient = await User.findById(recipientId).select("role status").lean();
       if (!recipient || recipient.status !== "active") {
         return res.status(404).json({ message: "Recipient not found or inactive" });
       }
-      if (recipient.role !== "owner" && recipient.role !== "admin") {
-        return res.status(403).json({
-          message: "Customers can only initiate conversations with shop owners.",
-        });
+      if (req.user.role !== "admin") {
+        if (recipient.role === "admin") {
+          return res.status(403).json({
+            message: "For support or help, please use Customer Support or Shop Owner Support Live Chat at the bottom of the page.",
+          });
+        }
+        if (recipient.role !== "owner") {
+          return res.status(403).json({
+            message: "Conversations can only be initiated with shop owners.",
+          });
+        }
       }
       conversation = await Conversation.create({
         participants: [currentUserId, recipientId],

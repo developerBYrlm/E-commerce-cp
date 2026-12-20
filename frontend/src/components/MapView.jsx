@@ -66,18 +66,33 @@ const KIND_STYLES = {
 
 const iconCache = new Map();
 
+const KIND_GLYPHS = {
+  shop: `<path d="M12.5 14h13l1.2 4.2a2.1 2.1 0 0 1-2 2.7 2.1 2.1 0 0 1-2-.9 2.1 2.1 0 0 1-3.7 0 2.1 2.1 0 0 1-3.7 0 2.1 2.1 0 0 1-2 .9 2.1 2.1 0 0 1-2-2.7L12.5 14Zm1.5 7v5.5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V21" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+  product: `<path d="M13 17.5h12l1 9.5a1.5 1.5 0 0 1-1.5 1.7h-11a1.5 1.5 0 0 1-1.5-1.7l1-9.5Zm3 0v-1.2a3 3 0 0 1 6 0v1.2" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+  service: `<path d="M23.5 15.2a3.6 3.6 0 0 1-4.8 4.8l-5 5a1.4 1.4 0 0 1-2-2l5-5a3.6 3.6 0 0 1 4.8-4.8l-1.9 1.9 2 2 1.9-1.9Z" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+  post: `<path d="M24 14.5v9l-4.5-2H14a2 2 0 0 1-2-2v-1a2 2 0 0 1 2-2h5.5l4.5-2Z" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`,
+};
+
 function getKindMarkerIcon(kind, isExact) {
-  const key = `${kind}:${isExact ? "1" : "0"}`;
+  const key = `${kind}:${isExact ? "1" : "0"}:v2`;
   if (iconCache.has(key)) return iconCache.get(key);
 
   const meta = KIND_STYLES[kind] || KIND_STYLES.shop;
-  const ring = isExact ? "2px solid #d2f36b" : "2px solid #ffffff";
+  const ringColor = isExact ? "#d2f36b" : "#ffffff";
+  const glyph = KIND_GLYPHS[kind] || KIND_GLYPHS.shop;
+
   const icon = L.divIcon({
     className: "localsphere-map-pin",
-    html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9999px;background:${meta.color};border:${ring};box-shadow:0 6px 14px rgba(15,23,42,0.32);font-size:15px;line-height:1;">${meta.emoji}<span style="position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid ${meta.color};"></span></div>`,
-    iconSize: [34, 40],
-    iconAnchor: [17, 40],
-    popupAnchor: [0, -38],
+    html: `<div style="position:relative;width:38px;height:48px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 5px 9px rgba(15,23,42,0.34));">
+      <svg width="38" height="48" viewBox="0 0 38 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="19" cy="44.5" rx="7.5" ry="2.5" fill="rgba(15,23,42,0.2)"/>
+        <path d="M19 2C9.611 2 2 9.611 2 19c0 10.67 13.792 23.43 16.082 25.492a1.38 1.38 0 0 0 1.836 0C22.208 42.43 36 29.67 36 19 36 9.611 28.389 2 19 2Z" fill="${meta.color}" stroke="${ringColor}" stroke-width="2.4"/>
+        ${glyph}
+      </svg>
+    </div>`,
+    iconSize: [38, 48],
+    iconAnchor: [19, 45],
+    popupAnchor: [0, -42],
   });
   iconCache.set(key, icon);
   return icon;
@@ -85,10 +100,13 @@ function getKindMarkerIcon(kind, isExact) {
 
 const userLocationIcon = L.divIcon({
   className: "localsphere-user-pin",
-  html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:9999px;background:#2563eb;border:3px solid #ffffff;box-shadow:0 0 0 6px rgba(37,99,235,0.22);"></div>`,
-  iconSize: [20, 20],
-  iconAnchor: [10, 10],
-  popupAnchor: [0, -12],
+  html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:24px;height:24px;">
+    <span style="position:absolute;inset:0;border-radius:9999px;background:rgba(37,99,235,0.22);"></span>
+    <span style="position:relative;width:14px;height:14px;border-radius:9999px;background:#2563eb;border:2.5px solid #ffffff;box-shadow:0 2px 8px rgba(37,99,235,0.45);"></span>
+  </div>`,
+  iconSize: [24, 24],
+  iconAnchor: [12, 12],
+  popupAnchor: [0, -14],
 });
 
 function detectKind(item, defaultKind) {
@@ -272,9 +290,9 @@ export default function MapView({
   }
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-forest/15 bg-white shadow-sm">
+    <div className="overflow-hidden rounded-2xl sm:rounded-3xl border border-forest/15 bg-white shadow-sm">
       {showControls && (
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-cream/60 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-cream/60 px-3 py-2.5 sm:gap-2.5 sm:px-4 sm:py-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-forest text-lime">

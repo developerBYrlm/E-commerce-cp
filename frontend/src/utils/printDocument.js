@@ -185,32 +185,35 @@ const COMMON_PRINT_STYLES = `
   .brand-logo {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
-  .logo-box {
-    width: 44px;
-    height: 44px;
-    background: #0f382c;
-    color: #84cc16;
-    border-radius: 12px;
-    display: grid;
-    place-items: center;
-    font-size: 24px;
-    font-weight: 900;
+  .brand-mark-wrap {
+    width: 48px;
+    height: 50px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .brand-title {
-    font-size: 24px;
+    font-size: 25px;
     font-weight: 900;
-    color: #0f382c;
-    letter-spacing: -0.5px;
+    color: #1B3D30;
+    letter-spacing: -0.6px;
+    line-height: 1.05;
     margin: 0;
   }
+  .brand-title-accent {
+    color: #059669;
+  }
   .brand-subtitle {
-    font-size: 11px;
+    font-size: 10.5px;
     color: #64748b;
-    margin: 2px 0 0 0;
-    font-weight: 500;
-    letter-spacing: 0.3px;
+    margin: 3px 0 0 0;
+    font-weight: 600;
+    letter-spacing: 0.45px;
   }
   .doc-title-block {
     text-align: right;
@@ -261,6 +264,7 @@ const COMMON_PRINT_STYLES = `
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
   }
   .panel-title {
     font-size: 15px;
@@ -283,6 +287,8 @@ const COMMON_PRINT_STYLES = `
   }
   .pill-badge {
     display: inline-block;
+    white-space: nowrap;
+    flex-shrink: 0;
     font-size: 10px;
     font-weight: 700;
     padding: 2px 8px;
@@ -460,6 +466,35 @@ export function openDocumentInNewTab(html, fileName = "LocalSphere-Document") {
   }
 }
 
+function generateBrandMarkSvg(idSuffix = "inv", darkSurface = false) {
+  const pinGrad = `ls-print-pin-${idSuffix}`;
+  const faceGrad = `ls-print-face-${idSuffix}`;
+  const pinStart = darkSurface ? "#10B981" : "#1B3D30";
+  const pinEnd = darkSurface ? "#059669" : "#0E241C";
+  const pinStroke = darkSurface ? 'stroke="#D2F36B" stroke-width="8"' : "";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-170 -174 340 356" width="100%" height="100%" aria-hidden="true">
+    <defs>
+      <linearGradient id="${pinGrad}" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="${pinStart}"/>
+        <stop offset="100%" stop-color="${pinEnd}"/>
+      </linearGradient>
+      <linearGradient id="${faceGrad}" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#10B981"/>
+        <stop offset="100%" stop-color="#059669"/>
+      </linearGradient>
+    </defs>
+    <path d="M 0 -164 C -94 -164, -158 -98, -158 -6 C -158 76, -34 152, 0 166 C 34 152, 158 76, 158 -6 C 158 -98, 94 -164, 0 -164 Z" fill="url(#${pinGrad})" ${pinStroke}/>
+    <circle cx="0" cy="-14" r="118" fill="#F5F7F2"/>
+    <polygon points="0,-106 86,-56 0,-6 -86,-56" fill="#D2F36B" stroke="#1B3D30" stroke-width="5" stroke-linejoin="round"/>
+    <polygon points="-86,-56 0,-6 0,92 -86,42" fill="#1B3D30" stroke="#1B3D30" stroke-width="5" stroke-linejoin="round"/>
+    <polygon points="0,-6 86,-56 86,42 0,92" fill="url(#${faceGrad})" stroke="#1B3D30" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M -56 -15 L -56 33 L -26 50" fill="none" stroke="#F5F7F2" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 56 -15 L 26 2 L 26 24 L 56 7 L 56 30 L 26 47" fill="none" stroke="#F5F7F2" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="0" cy="-56" r="11" fill="#1B3D30"/>
+  </svg>`;
+}
+
 export function printOrderInvoice(order) {
   const shopObj = order.shop || {};
   const customerObj = order.customer || {};
@@ -468,9 +503,16 @@ export function printOrderInvoice(order) {
   const invoiceNumber = `INV-${shortId}`;
 
   const isDelivery = order.fulfillment === "delivery";
-  const deliveryFee = Number(order.deliveryCharge || (isDelivery ? 70 : 0));
+  const isDeliveryPending =
+    isDelivery &&
+    (order.deliveryChargeStatus === "pending" ||
+      (!order.deliveryChargeStatus && Number(order.deliveryCharge || 0) === 0));
+  const deliveryFee = isDelivery && !isDeliveryPending ? Number(order.deliveryCharge || 0) : 0;
   const subtotal = Number(order.subtotal || 0);
-  const grandTotal = Number(order.total || (subtotal + deliveryFee));
+  const grandTotal = isDeliveryPending
+    ? subtotal
+    : Number(order.total ?? subtotal + deliveryFee);
+  const deliveryRemark = String(order.deliveryChargeRemark || "").trim();
 
   const destinationAddress = [
     deliveryAddress.street,
@@ -517,14 +559,15 @@ export function printOrderInvoice(order) {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Invoice #${escapeHtml(shortId)} - LocalSphere</title>
+  <title>Cash Memo #${escapeHtml(shortId)} - LocalSphere</title>
   <style>${COMMON_PRINT_STYLES}</style>
 </head>
 <body>
   <div class="no-print">
-    <div style="display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 14px; font-weight: 800; color: #84cc16;">LocalSphere</span>
-      <span style="font-size: 13px; font-weight: 600;">Tax Invoice #${escapeHtml(shortId)}</span>
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <span style="display: inline-flex; width: 26px; height: 27px; flex-shrink: 0;">${generateBrandMarkSvg("nav-inv", true)}</span>
+      <span style="font-size: 14px; font-weight: 800; color: #ffffff;">Local<span style="color: #D2F36B;">Sphere</span></span>
+      <span style="font-size: 13px; font-weight: 600;">Cash Memo #${escapeHtml(shortId)}</span>
       <span style="font-size: 11px; background: rgba(255,255,255,0.15); padding: 2px 8px; border-radius: 4px; margin-left: 6px;">
         Status: <strong style="color: #84cc16;">${escapeHtml((order.status || 'Active').toUpperCase())}</strong>
       </span>
@@ -545,16 +588,16 @@ export function printOrderInvoice(order) {
       <tr>
         <td style="vertical-align: top;">
           <div class="brand-logo">
-            <div class="logo-box">LS</div>
+            <div class="brand-mark-wrap">${generateBrandMarkSvg("hdr-inv", false)}</div>
             <div>
-              <h1 class="brand-title">LocalSphere</h1>
+              <h1 class="brand-title">Local<span class="brand-title-accent">Sphere</span></h1>
               <p class="brand-subtitle">HYPERLOCAL NEIGHBORHOOD MARKETPLACE</p>
             </div>
           </div>
         </td>
         <td class="doc-title-block" style="vertical-align: top;">
-          <div class="doc-type-badge">Tax Invoice / Cash Memo</div>
-          <div class="doc-type-sub">ট্যাক্স ইনভয়েস ও ক্যাশ মেমো</div>
+          <div class="doc-type-badge">Cash Memo</div>
+          <div class="doc-type-sub">Order Receipt &amp; Delivery Summary</div>
           <div class="doc-id">#${escapeHtml(shortId)}</div>
           <div style="margin-top: 6px;">
             ${generateBarcodeSvg(shortId)}
@@ -587,7 +630,7 @@ export function printOrderInvoice(order) {
       <!-- Seller Box -->
       <div class="info-panel">
         <div class="panel-eyebrow">
-          <span>Seller / Merchant (বিক্রেতা)</span>
+          <span>Seller / Merchant</span>
           <span class="pill-badge pill-green">Verified Shop</span>
         </div>
         <h3 class="panel-title">${escapeHtml(shopObj.name || "Independent Merchant")}</h3>
@@ -600,7 +643,7 @@ export function printOrderInvoice(order) {
       <!-- Buyer / Delivery Box -->
       <div class="info-panel">
         <div class="panel-eyebrow">
-          <span>Customer & Destination (ক্রেতা ও গন্তব্য)</span>
+          <span>Customer & Destination</span>
           <span class="pill-badge pill-blue">${isDelivery ? "Deliver To" : "Pickup By"}</span>
         </div>
         <h3 class="panel-title">${escapeHtml(customerObj.name || "Valued Customer")}</h3>
@@ -628,7 +671,7 @@ export function printOrderInvoice(order) {
       <thead>
         <tr>
           <th style="width: 40px; text-align: center;">SL</th>
-          <th>Item Description (পণ্যের বিবরণ)</th>
+          <th>Item Description</th>
           <th style="text-align: center; width: 60px;">Qty</th>
           <th style="text-align: right; width: 120px;">Charged Rate</th>
           <th style="text-align: right; width: 130px;">Amount Charged</th>
@@ -645,6 +688,8 @@ export function printOrderInvoice(order) {
         <div class="notes-title">Payment & Policy Terms:</div>
         <div>• <strong>Method:</strong> ${escapeHtml(order.paymentMethod === 'bkash' ? 'bKash Digital Payment Gateway' : 'Cash on Delivery (COD)')}</div>
         <div>• <strong>Payment Mode:</strong> ${order.paymentStatus === 'paid' ? 'Payment Verified. No additional charges upon delivery.' : 'Please pay the total amount in cash to the delivery courier upon arrival.'}</div>
+        ${isDelivery && isDeliveryPending ? `<div style="margin-top:6px;padding:6px 8px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;color:#92400e;font-size:11px;"><strong>Delivery Charge Status:</strong> Pending — The shop owner will confirm delivery charge based on your location &amp; product(s).</div>` : ""}
+        ${deliveryRemark ? `<div style="margin-top:6px;padding:6px 8px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;color:#92400e;font-size:11px;"><strong>Delivery Charge Remark:</strong> ${escapeHtml(deliveryRemark)}</div>` : ""}
         <div>• <strong>Return/Exchange:</strong> Please inspect items in presence of the delivery agent. Report issues within 48h.</div>
         <div style="margin-top: 6px; font-weight: 600; color: #0f382c;">Thank you for shopping local & supporting neighborhood makers!</div>
       </div>
@@ -657,19 +702,21 @@ export function printOrderInvoice(order) {
         ${isDelivery ? `
           <div class="calc-row">
             <span>Delivery Fee</span>
-            <span>+${formatCurrency(deliveryFee)}</span>
+            ${isDeliveryPending
+              ? `<span style="color: #b45309; font-weight: 700;">Pending (Set by Owner)</span>`
+              : `<span>${deliveryFee === 0 ? "Free (BDT 0.00)" : `+${formatCurrency(deliveryFee)}`}</span>`}
           </div>
         ` : ""}
         <div class="calc-row total-row">
-          <span>Total Charged</span>
-          <span>${formatCurrency(grandTotal)}</span>
+          <span>${isDeliveryPending ? "Subtotal (Delivery Pending)" : "Total Charged"}</span>
+          <span>${formatCurrency(grandTotal)}${isDeliveryPending ? " + Delivery" : ""}</span>
         </div>
       </div>
     </div>
 
     <!-- Total In Words Box -->
     <div class="in-words-box">
-      <strong>Amount charged in words:</strong> ${numberToWords(grandTotal)}
+      <strong>Amount charged in words:</strong> ${numberToWords(grandTotal)}${isDeliveryPending ? ` <span style="color:#b45309;font-size:11px;">(Delivery charge pending confirmation by shop owner)</span>` : ""}
     </div>
 
     <!-- Signatures -->
@@ -750,8 +797,9 @@ export function printBookingVoucher(booking) {
 </head>
 <body>
   <div class="no-print">
-    <div style="display: flex; align-items: center; gap: 8px;">
-      <span style="font-size: 14px; font-weight: 800; color: #84cc16;">LocalSphere</span>
+    <div style="display: flex; align-items: center; gap: 10px;">
+      <span style="display: inline-flex; width: 26px; height: 27px; flex-shrink: 0;">${generateBrandMarkSvg("nav-vch", true)}</span>
+      <span style="font-size: 14px; font-weight: 800; color: #ffffff;">Local<span style="color: #D2F36B;">Sphere</span></span>
       <span style="font-size: 13px; font-weight: 600;">Service Voucher #${escapeHtml(shortId)}</span>
       <span style="font-size: 11px; background: rgba(255,255,255,0.15); padding: 2px 8px; border-radius: 4px; margin-left: 6px;">
         Status: <strong style="color: #84cc16;">${escapeHtml((booking.status || 'Pending').toUpperCase())}</strong>
@@ -773,9 +821,9 @@ export function printBookingVoucher(booking) {
       <tr>
         <td style="vertical-align: top;">
           <div class="brand-logo">
-            <div class="logo-box">LS</div>
+            <div class="brand-mark-wrap">${generateBrandMarkSvg("hdr-vch", false)}</div>
             <div>
-              <h1 class="brand-title">LocalSphere</h1>
+              <h1 class="brand-title">Local<span class="brand-title-accent">Sphere</span></h1>
               <p class="brand-subtitle">VERIFIED NEIGHBORHOOD SERVICES &amp; EXPERTS</p>
             </div>
           </div>

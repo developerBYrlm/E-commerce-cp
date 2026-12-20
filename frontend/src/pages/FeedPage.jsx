@@ -178,10 +178,6 @@ export default function FeedPage() {
       toast.error("You own this shop");
       return;
     }
-    if (user.role === "owner") {
-      toast.error("Shop owners cannot message other shop owners");
-      return;
-    }
     navigate(`/messages?with=${ownerId}`);
   }
 
@@ -213,20 +209,20 @@ async function comment(event, postId) {
   }
 
       return (
-      <div className="mx-auto max-w-6xl px-5 py-10 sm:py-14 lg:px-8">
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-5 sm:py-14 lg:px-8">
         {/* Community Hero Header */}
-        <div className="rounded-[32px] bg-gradient-to-br from-[#eaf0e4] via-[#f2f7ec] to-[#e4ede0] p-7 sm:p-10 shadow-sm border border-forest/10">
+        <div className="rounded-[24px] sm:rounded-[32px] bg-gradient-to-br from-[#eaf0e4] via-[#f2f7ec] to-[#e4ede0] p-4 sm:p-10 shadow-sm border border-forest/10">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="grid h-6 w-6 place-items-center rounded-lg bg-emerald-700 text-white text-xs">
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-emerald-700 text-white text-xs">
                   <Building2 size={13} />
                 </span>
-                <p className="text-xs font-bold uppercase tracking-[.2em] text-emerald-800">
+                <p className="text-[10px] sm:text-xs font-bold uppercase tracking-[.16em] sm:tracking-[.2em] text-emerald-800">
                   LocalSphere Neighborhood Community
                 </p>
               </div>
-              <h1 className="mt-2 text-3xl sm:text-4xl font-black tracking-tight text-forest">
+              <h1 className="mt-2 text-2xl sm:text-4xl font-black tracking-tight text-forest">
                 {selectedDistrict === "all" ? "All Neighborhood Businesses" : `${selectedDistrict} Local Community`}
               </h1>
               <p className="mt-2 text-sm text-slate-600 max-w-2xl">
@@ -599,7 +595,7 @@ async function comment(event, postId) {
                     >
                       Explore Shop →
                     </Link>
-                    {user?.role !== "owner" && (
+                    {String(shop.owner?._id || shop.owner || "") !== String(user?.id || user?._id || "") && (
                       <button
                         type="button"
                         onClick={() => handleMessageShop(shop)}

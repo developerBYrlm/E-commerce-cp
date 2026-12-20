@@ -2,6 +2,14 @@ import Campaign from "../models/Campaign.js";
 import Shop from "../models/Shop.js";
 import User from "../models/User.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { buildCampaignPaymentDetails, getBlockedOwnerIds, normalizePhone } from "../utils/accountHelpers.js";
+import {
+  REACTION_TYPES,
+  extractHashtags,
+  getTotalReactionsCount,
+  inferTopicsFromClip,
+  normalizeAudioId,
+} from "../utils/clipsRanking.js";
 
 // Initial seed campaign for Rupayan if none exists
 async function ensureSeedCampaign() {
@@ -56,27 +64,59 @@ export const listCampaigns = asyncHandler(async (req, res) => {
     }
     // Only return campaigns belonging to the authenticated owner
     filter.owner = req.user._id;
-  } else if (req.query.all !== "true" && req.query.scope !== "all") {
-    // For homepage clips ads and public visitor feeds:
-    // Display all active campaigns from all owners across the entire platform
+  } else if (req.user?.role === "admin" && (req.query.all === "true" || req.query.scope === "all")) {
+    // Admin full listing
+  } else {
+    // Public feeds only show active campaigns from active owners and active shops
+    const blockedOwnerIds = await getBlockedOwnerIds(User);
+    const activeShopIds = await Shop.find({ status: "active", owner: { $nin: blockedOwnerIds } }).distinct("_id");
     filter.status = "active";
+    if (blockedOwnerIds.length) filter.owner = { $nin: blockedOwnerIds };
+    filter.$or = [{ shop: null }, { shop: { $exists: false } }, { shop: { $in: activeShopIds } }];
   }
 
   const campaigns = await Campaign.find(filter)
-    .populate("shop", "name logo verified")
+    .populate("shop", "name logo verified slug area district status")
     .sort({ createdAt: -1 })
     .lean();
 
   res.json({
-    campaigns: campaigns.map((c) => ({
+    campaigns: campaigns.map((c) => {
+      const totalDays = Number(c.days || 7);
+      const startRef = c.startedAt || (c.status === "active" ? c.createdAt : null);
+      const endRef = c.endsAt || (startRef ? new Date(new Date(startRef).getTime() + totalDays * 86400000) : null);
+      const daysRunning = startRef ? Math.max(0, Math.floor((Date.now() - new Date(startRef).getTime()) / 86400000)) : 0;
+      const daysRemaining = endRef ? Math.max(0, Math.ceil((new Date(endRef).getTime() - Date.now()) / 86400000)) : totalDays;
+      return {
       ...c,
       id: String(c._id),
       _id: String(c._id),
-      // Ensure verified flag is properly reflected from shop or default
+      startedAt: startRef,
+      endsAt: endRef,
+      daysRunning,
+      daysRemaining,
+      shopId: c.shop?._id ? String(c.shop._id) : c.shop ? String(c.shop) : "",
+      shopSlug: c.shop?.slug || "",
+      shopArea: c.shop?.area || c.targetArea || "",
       verified: c.shop?.verified !== undefined ? c.shop.verified : c.verified !== false,
       shopName: c.shop?.name || c.shopName || "Local Shop",
       shopLogo: c.shop?.logo || c.shopLogo || "",
-    })),
+      likes: getTotalReactionsCount(c),
+      reactions: {
+        like: Number(c.reactions?.like || 0),
+        love: Number(c.reactions?.love || 0),
+        care: Number(c.reactions?.care || 0),
+        haha: Number(c.reactions?.haha || 0),
+        wow: Number(c.reactions?.wow || 0),
+        sad: Number(c.reactions?.sad || 0),
+        angry: Number(c.reactions?.angry || 0),
+      },
+      hashtags: extractHashtags(`${c.title || ""} ${c.caption || ""}`, c.hashtags),
+      topics: inferTopicsFromClip(c),
+      audioTitle: c.audioTitle || "Original Audio",
+      audioId: normalizeAudioId(c.audioTitle, c.audioId, c.shop?.name || c.shopName),
+    };
+    }),
   });
 });
 
@@ -93,8 +133,20 @@ export const createCampaign = asyncHandler(async (req, res) => {
     placements = ["ads_clips"],
     placementLabel = "Ads Clips",
     videoUrl = "",
+    posterUrl = "",
     caption = "",
+    captionsText = "",
+    hashtags = [],
+    topics = [],
+    audioTitle = "Original Audio",
+    audioId = "",
+    durationMs = 15000,
+    isOriginal = true,
     shopId,
+    paymentAmount,
+    paymentMethod = "bkash",
+    paymentNumber = "",
+    transactionId = "",
   } = req.body;
 
   if (!title || !target) {
@@ -125,26 +177,72 @@ export const createCampaign = asyncHandler(async (req, res) => {
     isVerified = req.user.isVerified || false;
   }
 
+  const parsedHashtags = extractHashtags(`${title} ${caption}`, hashtags);
+  const parsedTopics = inferTopicsFromClip({ title, caption, target, hashtags: parsedHashtags, topics });
+  const normalizedAudio = normalizeAudioId(audioTitle, audioId, shopName);
+  const isOwnerSubmission = req.user?.role !== "admin";
+  const totalDays = Number(days) || (Number(paidDays) || 7) + (Number(bonusDays) || 0);
+  const now = new Date();
+  const paidDaysNum = Math.max(1, Number(paidDays) || 7);
+  const dailyBudgetNum = Math.max(0, Number(dailyBudget) || 25);
+
+  const cleanedPayNum = normalizePhone(paymentNumber) || String(paymentNumber || "").trim();
+  if (isOwnerSubmission && paymentNumber && cleanedPayNum.length < 7) {
+    return res.status(400).json({ message: "Provide a valid payment mobile or account number" });
+  }
+  const expectedAmount =
+    paymentAmount !== undefined && paymentAmount !== null && Number.isFinite(Number(paymentAmount))
+      ? Math.max(0, Number(paymentAmount))
+      : dailyBudgetNum * paidDaysNum;
+  if (isOwnerSubmission && expectedAmount > 0 && !cleanedPayNum) {
+    return res.status(400).json({
+      message: "Payment mobile number is required to submit a paid ad campaign",
+    });
+  }
+
+  const paymentMeta = buildCampaignPaymentDetails({
+    dailyBudget: dailyBudgetNum,
+    paidDays: paidDaysNum,
+    paymentAmount: expectedAmount,
+    paymentMethod: isOwnerSubmission ? paymentMethod : paymentMethod || "admin_assigned",
+    paymentNumber: cleanedPayNum || req.user?.phone || (isOwnerSubmission ? "" : "Admin Panel"),
+    transactionId,
+    paidAt: now,
+    assignedByAdmin: !isOwnerSubmission,
+  });
+
   const campaign = await Campaign.create({
     title,
     target,
     targetArea,
     radius,
-    dailyBudget: Number(dailyBudget) || 25,
-    paidDays: Number(paidDays) || 7,
+    dailyBudget: dailyBudgetNum,
+    paidDays: paidDaysNum,
     bonusDays: Number(bonusDays) || 0,
-    days: Number(days) || (Number(paidDays) || 7) + (Number(bonusDays) || 0),
+    days: totalDays,
     placements: Array.isArray(placements) ? placements : [placements],
     placement: Array.isArray(placements) && placements[0] ? placements[0] : "ads_clips",
     placementLabel,
     videoUrl,
+    posterUrl,
     caption,
-    status: "active",
+    captionsText,
+    hashtags: parsedHashtags,
+    topics: parsedTopics,
+    audioTitle: String(audioTitle || "Original Audio").trim().slice(0, 140),
+    audioId: normalizedAudio,
+    durationMs: Math.max(1000, Number(durationMs) || 15000),
+    isOriginal: isOriginal !== false,
+    status: isOwnerSubmission ? "pending" : "active",
+    startedAt: isOwnerSubmission ? null : now,
+    endsAt: isOwnerSubmission ? null : new Date(now.getTime() + totalDays * 86400000),
     impressions: 0,
     clicks: 0,
     likes: 0,
+    reactions: { like: 0, love: 0, care: 0, haha: 0, wow: 0, sad: 0, angry: 0 },
     shares: 0,
     spent: 0,
+    ...paymentMeta,
     shopName,
     shopLogo,
     verified: isVerified,
@@ -162,34 +260,76 @@ export const createCampaign = asyncHandler(async (req, res) => {
 
 export const recordInteraction = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const { action } = req.body; // 'view' | 'like' | 'unlike' | 'share' | 'click'
+  const { action, reactionType, prevReactionType } = req.body;
 
-  let update = {};
+  // Anonymous & logged-in aggregate counters only — NEVER store or trace who viewed/reacted
+  const incUpdate = {};
   if (action === "view") {
-    update = { $inc: { impressions: 1 } };
+    incUpdate.impressions = 1;
   } else if (action === "like") {
-    update = { $inc: { likes: 1 } };
+    const rType = REACTION_TYPES.includes(reactionType) ? reactionType : "like";
+    incUpdate.likes = 1;
+    incUpdate[`reactions.${rType}`] = 1;
   } else if (action === "unlike") {
-    update = { $inc: { likes: -1 } };
+    const rType = REACTION_TYPES.includes(reactionType) ? reactionType : "like";
+    incUpdate.likes = -1;
+    incUpdate[`reactions.${rType}`] = -1;
+  } else if (action === "react") {
+    const nextType = REACTION_TYPES.includes(reactionType) ? reactionType : "like";
+    const prevType = REACTION_TYPES.includes(prevReactionType) ? prevReactionType : null;
+    if (prevType && prevType === nextType) {
+      incUpdate.likes = -1;
+      incUpdate[`reactions.${prevType}`] = -1;
+    } else if (prevType) {
+      incUpdate[`reactions.${prevType}`] = -1;
+      incUpdate[`reactions.${nextType}`] = 1;
+    } else {
+      incUpdate.likes = 1;
+      incUpdate[`reactions.${nextType}`] = 1;
+    }
+  } else if (action === "unreact") {
+    const prevType = REACTION_TYPES.includes(prevReactionType || reactionType) ? (prevReactionType || reactionType) : "like";
+    incUpdate.likes = -1;
+    incUpdate[`reactions.${prevType}`] = -1;
   } else if (action === "share") {
-    update = { $inc: { shares: 1 } };
+    incUpdate.shares = 1;
   } else if (action === "click") {
-    update = { $inc: { clicks: 1 } };
+    incUpdate.clicks = 1;
   } else {
     return res.status(400).json({ message: "Invalid action" });
   }
 
-  const campaign = await Campaign.findByIdAndUpdate(id, update, { new: true });
+  const campaign = await Campaign.findByIdAndUpdate(id, { $inc: incUpdate }, { new: true });
   if (!campaign) {
     return res.status(404).json({ message: "Campaign not found" });
   }
 
+  // Normalize non-negative reaction counters and sync total likes
+  let changedClamp = false;
+  const normalizedReactions = {};
+  for (const type of REACTION_TYPES) {
+    const val = Math.max(0, Number(campaign.reactions?.[type] || 0));
+    if (val !== Number(campaign.reactions?.[type] || 0)) {
+      campaign.reactions[type] = val;
+      changedClamp = true;
+    }
+    normalizedReactions[type] = val;
+  }
+  const reactionSum = Object.values(normalizedReactions).reduce((a, b) => a + b, 0);
+  const clampedLikes = Math.max(0, Math.max(reactionSum, Number(campaign.likes || 0)));
+  if (clampedLikes !== campaign.likes) {
+    campaign.likes = clampedLikes;
+    changedClamp = true;
+  }
+  if (changedClamp) await campaign.save();
+
   res.json({
     id: String(campaign._id),
-    impressions: campaign.impressions,
-    likes: campaign.likes,
-    shares: campaign.shares,
-    clicks: campaign.clicks,
+    impressions: Number(campaign.impressions || 0),
+    likes: Number(campaign.likes || 0),
+    reactions: normalizedReactions,
+    shares: Number(campaign.shares || 0),
+    clicks: Number(campaign.clicks || 0),
   });
 });
 
@@ -234,6 +374,9 @@ export const updateCampaignStatus = asyncHandler(async (req, res) => {
   // Strict ownership check: Owner can only toggle their own campaigns, unless admin
   if (req.user?.role !== "admin" && (!campaign.owner || String(campaign.owner) !== String(req.user?._id))) {
     return res.status(403).json({ message: "You can only manage your own campaigns" });
+  }
+  if (req.user?.role !== "admin" && ["pending", "banned", "rejected"].includes(campaign.status)) {
+    return res.status(403).json({ message: "Campaign is under review or restricted by admin" });
   }
 
   campaign.status = campaign.status === "active" ? "paused" : "active";

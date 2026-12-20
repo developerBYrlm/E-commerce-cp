@@ -53,9 +53,15 @@ export const sendMessage = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "Attachments must be uploaded through the LocalSphere image upload endpoint" });
   }
   if (String(req.body.recipient) === String(req.user.id)) return res.status(400).json({ message: "You cannot message yourself" });
-  const recipient = await User.exists({ _id: req.body.recipient, status: "active" });
+  const recipient = await User.findOne({ _id: req.body.recipient, status: "active" }).select("role").lean();
   if (!recipient) return res.status(404).json({ message: "Recipient not found" });
   const participants = [String(req.user.id), String(req.body.recipient)].sort();
+  if (req.user.role !== "admin" && recipient.role === "admin") {
+    const existingAdminThread = await Message.exists({ conversationId: participants.join(":") });
+    if (!existingAdminThread) {
+      return res.status(403).json({ message: "Use Customer Support or Shop Owner Support Live Chat at the bottom of the website to reach Admin." });
+    }
+  }
   const item = await Message.create({ recipient: req.body.recipient, text: req.body.text || "", attachment: req.body.attachment, sender: req.user.id, conversationId: participants.join(":") });
   const io = req.app.get("io");
   io?.to(item.conversationId).emit("message:new", item);

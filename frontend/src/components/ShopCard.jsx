@@ -10,10 +10,12 @@ export default function ShopCard({ shop, isNearby = false }) {
   const { user } = useAuth();
   const isProduct = shop.shopType !== "service";
 
+  const ownerId = shop.owner?._id || shop.owner;
+  const isOwnShop = Boolean(user && ownerId && String(user.id || user._id) === String(ownerId));
+
   function handleMessageClick(e) {
     e.preventDefault();
     e.stopPropagation();
-    const ownerId = shop.owner?._id || shop.owner;
     if (!ownerId) {
       toast.error("Owner information unavailable");
       return;
@@ -23,12 +25,8 @@ export default function ShopCard({ shop, isNearby = false }) {
       navigate(`/login?redirect=${encodeURIComponent(`/messages?with=${ownerId}`)}`);
       return;
     }
-    if (String(user.id || user._id) === String(ownerId)) {
+    if (isOwnShop) {
       toast.error("You own this shop");
-      return;
-    }
-    if (user.role === "owner") {
-      toast.error("Shop owners cannot message other shop owners");
       return;
     }
     navigate(`/messages?with=${ownerId}`);
@@ -76,18 +74,25 @@ export default function ShopCard({ shop, isNearby = false }) {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 ml-auto">
-          {(!user || user.role === "customer") && (
+        <div className="flex items-center gap-2 ml-auto">
+          {!isOwnShop && (
             <button
               type="button"
               onClick={handleMessageClick}
-              className="inline-flex items-center gap-1 rounded-full border border-forest/15 bg-cream/70 px-2.5 py-1 text-xs font-semibold text-forest shadow-sm transition hover:bg-forest hover:text-white"
+              title="Message shop owner"
+              aria-label="Message shop owner"
+              className="grid h-8 w-8 place-items-center rounded-full border border-forest/15 bg-cream/80 text-forest shadow-2xs transition hover:bg-forest hover:text-white"
             >
-              <MessageSquare size={12} />
-              Message
+              <MessageSquare size={14} />
             </button>
           )}
-          <span className="flex items-center gap-0.5 font-semibold text-emerald-700 text-xs sm:text-sm">Explore <ArrowUpRight size={14} /></span>
+          <span
+            title="View shop"
+            aria-label="View shop"
+            className="grid h-8 w-8 place-items-center rounded-full bg-emerald-50 text-emerald-700 transition group-hover:bg-forest group-hover:text-white"
+          >
+            <ArrowUpRight size={15} />
+          </span>
         </div>
       </div>
       </div>

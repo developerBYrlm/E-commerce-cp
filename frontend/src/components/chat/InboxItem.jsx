@@ -62,7 +62,7 @@ export default function InboxItem({
   return (
     <div
       onClick={onSelect}
-      className={`group relative flex cursor-pointer items-center gap-3.5 border-b border-slate-100 dark:border-white/[0.06] p-3.5 transition-all duration-200 select-none ${isSelected
+      className={`group relative flex cursor-pointer items-center gap-2.5 sm:gap-3.5 border-b border-slate-100 dark:border-white/[0.06] p-2.5 sm:p-3.5 transition-all duration-200 select-none ${isSelected
         ? "bg-emerald-50/70 dark:bg-[#182620] border-l-4 border-l-emerald-600 dark:border-l-emerald-400"
         : "hover:bg-slate-50 dark:hover:bg-[#15221b] bg-white dark:bg-[#111a15]"
         }`}
@@ -163,7 +163,7 @@ export default function InboxItem({
           <button
             type="button"
             onClick={() => setMenuOpen(!menuOpen)}
-            className="opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             title="Conversation options"
           >
             <MoreVertical size={15} />

@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
+import { useAuth } from "./AuthContext";
 
 const CartContext = createContext(null);
 const STORAGE_KEY = "localsphere-cart";
@@ -16,43 +18,59 @@ function readCart() {
 }
 
 export function CartProvider({ children }) {
+  const { user } = useAuth();
+  const cartDisabled = user?.role === "admin" || user?.role === "owner";
   const [items, setItems] = useState(readCart);
 
   useEffect(() => {
+    if (cartDisabled) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     } catch (error) {
       console.error("Unable to save the cart on this device:", error);
     }
-  }, [items]);
+  }, [items, cartDisabled]);
 
-  const addItem = (product) => setItems((current) => {
-    const existing = current.find((line) => line.product._id === product._id);
-    if (existing) {
-      return current.map((line) => line.product._id === product._id
-        ? { ...line, quantity: Math.min(100, line.quantity + 1) }
-        : line);
+  const addItem = (product) => {
+    if (cartDisabled) {
+      toast.error("Cart is only available for Customer accounts");
+      return;
     }
-    return [...current, { product, quantity: 1 }];
-  });
+    setItems((current) => {
+      const existing = current.find((line) => line.product._id === product._id);
+      if (existing) {
+        return current.map((line) => line.product._id === product._id
+          ? { ...line, quantity: Math.min(100, line.quantity + 1) }
+          : line);
+      }
+      return [...current, { product, quantity: 1 }];
+    });
+  };
 
-  const setQuantity = (productId, quantity) => setItems((current) => quantity <= 0
-    ? current.filter((line) => line.product._id !== productId)
-    : current.map((line) => line.product._id === productId
-      ? { ...line, quantity: Math.min(100, Math.floor(quantity)) }
-      : line));
+  const setQuantity = (productId, quantity) => {
+    if (cartDisabled) return;
+    setItems((current) => quantity <= 0
+      ? current.filter((line) => line.product._id !== productId)
+      : current.map((line) => line.product._id === productId
+        ? { ...line, quantity: Math.min(100, Math.floor(quantity)) }
+        : line));
+  };
 
-  const removeItem = (productId) => setItems((current) => current.filter((line) => line.product._id !== productId));
+  const removeItem = (productId) => {
+    if (cartDisabled) return;
+    setItems((current) => current.filter((line) => line.product._id !== productId));
+  };
   const clearCart = () => setItems([]);
+  const activeItems = cartDisabled ? [] : items;
   const value = useMemo(() => ({
-    items,
+    items: activeItems,
     addItem,
     setQuantity,
     removeItem,
     clearCart,
-    itemCount: items.reduce((total, line) => total + line.quantity, 0),
-    subtotal: items.reduce((total, line) => total + line.quantity * line.product.price * (1 - (line.product.discount || 0) / 100), 0),
-  }), [items]);
+    itemCount: activeItems.reduce((total, line) => total + line.quantity, 0),
+    subtotal: activeItems.reduce((total, line) => total + line.quantity * line.product.price * (1 - (line.product.discount || 0) / 100), 0),
+  }), [activeItems, cartDisabled]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

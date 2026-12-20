@@ -22,7 +22,8 @@ export async function optionalAuth(req, _res, next) {
   if (!token) return next();
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = await User.findById(payload.sub).select("-password -verificationToken -resetPasswordToken");
+    const user = await User.findById(payload.sub).select("-password -verificationToken -resetPasswordToken");
+    req.user = user && user.status === "active" ? user : null;
   } catch {
     req.user = null;
   }

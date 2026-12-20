@@ -8,7 +8,14 @@ export const listBookings = asyncHandler(async (req, res) => {
   const filter = req.user.role === "admin" ? {} : req.user.role === "owner"
     ? { shop: { $in: await Shop.find({ owner: req.user.id }).distinct("_id") } }
     : { customer: req.user.id };
-  const items = await Booking.find(filter).populate("customer shop service").limit(100);
+  const limit = req.user.role === "admin" ? Math.min(500, Number(req.query.limit) || 300) : Math.min(200, Number(req.query.limit) || 100);
+  const items = await Booking.find(filter)
+    .populate([
+      { path: "customer", select: "name uid email phone district subDistrict area" },
+      { path: "shop", select: "name slug phone area subDistrict district owner", populate: { path: "owner", select: "name uid email phone" } },
+      { path: "service", select: "name price images" },
+    ])
+    .limit(limit);
 
   const statusPriority = {
     pending: 0,
@@ -88,5 +95,22 @@ export const updateBooking = asyncHandler(async (req, res) => {
   ).populate("customer shop service");
 
   if (!changed) return res.status(409).json({ message: "Booking changed concurrently; refresh and try again" });
+  try {
+    const recipientId = isCustomer ? changed.shop?.owner : changed.customer?._id || changed.customer;
+    if (recipientId) {
+      const statusText = updateFields.status ? `Booking ${updateFields.status}` : "Booking updated";
+      const priceText = updateFields.price !== undefined ? `Updated price BDT ${Number(updateFields.price).toFixed(0)}` : "";
+      const notification = await Notification.create({
+        recipient: recipientId,
+        type: "booking",
+        title: `${statusText}: ${changed.service?.name || "Service"}`,
+        body: priceText || `Booking status is now ${changed.status}.`,
+        resource: changed._id,
+      });
+      req.app.get("io")?.to(`user:${String(recipientId)}`).emit("notification:new", notification);
+    }
+  } catch (err) {
+    console.error("Failed to create booking status notification:", err);
+  }
   res.json({ item: changed });
 });

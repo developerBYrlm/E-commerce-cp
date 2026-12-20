@@ -8,9 +8,16 @@ import { BANGLADESH_CENTER, resolveEntityCoordinates } from "../../../shared/ban
 
 const pickerPinIcon = L.divIcon({
   className: "localsphere-picker-pin",
-  html: `<div style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:9999px;background:#1b3d30;border:3px solid #d2f36b;box-shadow:0 6px 14px rgba(0,0,0,0.35);font-size:15px;">📍</div>`,
-  iconSize: [32, 32],
-  iconAnchor: [16, 16],
+  html: `<div style="position:relative;width:40px;height:50px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 6px 10px rgba(15,23,42,0.34));">
+    <svg width="38" height="48" viewBox="0 0 38 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <ellipse cx="19" cy="44" rx="8" ry="3" fill="rgba(15,23,42,0.22)"/>
+      <path d="M19 2C9.611 2 2 9.611 2 19c0 10.67 13.792 23.43 16.082 25.492a1.38 1.38 0 0 0 1.836 0C22.208 42.43 36 29.67 36 19 36 9.611 28.389 2 19 2Z" fill="#163127" stroke="#d2f36b" stroke-width="2.5"/>
+      <circle cx="19" cy="18.5" r="7.5" fill="#d2f36b"/>
+      <circle cx="19" cy="18.5" r="3.2" fill="#163127"/>
+    </svg>
+  </div>`,
+  iconSize: [40, 50],
+  iconAnchor: [20, 45],
 });
 
 function MapClickAndCenter({ center, zoomTarget, onPick }) {
@@ -91,11 +98,11 @@ export default function LocationPickerMap({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-forest/15 bg-white shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-cream/60 px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <MapPin size={14} className="text-emerald-700" />
-          <span className="font-bold text-forest">
+    <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-forest/15 bg-white shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-cream/60 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] sm:gap-2 sm:text-xs">
+          <MapPin size={14} className="shrink-0 text-emerald-700" />
+          <span className="font-bold text-forest leading-snug">
             {geocoding
               ? "Locating typed address on map..."
               : pinMode === "manual"
@@ -103,7 +110,7 @@ export default function LocationPickerMap({
                 : "Auto-pinned to your written location"}
           </span>
           {savedCoords && (
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+            <span className="max-w-full truncate rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
               {savedCoords.lat.toFixed(4)}° N, {savedCoords.lng.toFixed(4)}° E
             </span>
           )}
@@ -143,7 +150,7 @@ export default function LocationPickerMap({
       </div>
 
       <div className="relative z-0">
-        <MapContainer center={markerPosition} zoom={zoomTarget} attributionControl={false} className="h-60 w-full">
+        <MapContainer center={markerPosition} zoom={zoomTarget} attributionControl={false} className="h-52 w-full sm:h-60">
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

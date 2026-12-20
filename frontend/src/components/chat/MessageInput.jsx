@@ -136,7 +136,7 @@ export default function MessageInput({
   };
 
   return (
-    <div className="border-t border-slate-100 dark:border-white/[0.08] bg-white dark:bg-[#111915] p-3 sm:p-3.5">
+    <div className="w-full min-w-0 border-t border-slate-100 dark:border-white/[0.08] bg-white dark:bg-[#111915] p-2 sm:p-3.5">
       {/* Image Preview Thumbnail */}
       {previewUrl && (
         <div className="relative mb-2.5 inline-block rounded-2xl border border-slate-200/80 dark:border-white/[0.08] p-1 bg-slate-50 dark:bg-[#16221c]">
@@ -157,7 +157,7 @@ export default function MessageInput({
       )}
 
       {/* Input Action Bar */}
-      <form onSubmit={handleSend} className="flex items-center gap-2">
+      <form onSubmit={handleSend} className="flex w-full min-w-0 items-center gap-1.5 sm:gap-2">
         {/* Hidden File Input */}
         <input
           ref={fileInputRef}
@@ -172,14 +172,14 @@ export default function MessageInput({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={uploading || disabled}
-          className="flex h-10 w-10 shrink-0 self-center items-center justify-center rounded-2xl bg-slate-100 dark:bg-[#16221c] text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-[#1e2e26] border border-transparent dark:border-white/[0.06] transition disabled:opacity-50"
+          className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 self-center items-center justify-center rounded-xl sm:rounded-2xl bg-slate-100 dark:bg-[#16221c] text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-[#1e2e26] border border-transparent dark:border-white/[0.06] transition disabled:opacity-50"
           title="Attach photo"
         >
-          <Image size={18} />
+          <Image size={17} />
         </button>
 
         {/* Text Input: auto-growing per line, no scrollbar */}
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1">
           <textarea
             ref={textareaRef}
             rows={1}
@@ -187,9 +187,9 @@ export default function MessageInput({
             onChange={handleTextChange}
             onKeyDown={handleKeyDown}
             disabled={disabled || uploading}
-            placeholder="Type a message… (Enter to send, Shift+Enter for new line)"
+            placeholder="Message…"
             style={{ overflow: "hidden" }}
-            className={`w-full resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-[#16221c] py-2.5 px-3.5 text-sm text-slate-800 dark:text-slate-100 placeholder:text-[11px] sm:placeholder:text-xs placeholder:tracking-tight placeholder-slate-400 placeholder:dark:text-slate-500 focus:border-emerald-600 dark:focus:border-emerald-500/60 focus:bg-white dark:focus:bg-[#1a2922] focus:outline-none focus:ring-2 focus:ring-emerald-500/10 transition leading-relaxed ${!text ? "whitespace-nowrap" : "whitespace-pre-wrap"
+            className={`w-full min-w-0 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50 dark:bg-[#16221c] py-2 px-3 sm:py-2.5 sm:px-3.5 text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder:text-xs placeholder-slate-400 placeholder:dark:text-slate-500 focus:border-emerald-600 dark:focus:border-emerald-500/60 focus:bg-white dark:focus:bg-[#1a2922] focus:outline-none focus:ring-2 focus:ring-emerald-500/10 transition leading-relaxed ${!text ? "whitespace-nowrap" : "whitespace-pre-wrap"
               }`}
           />
         </div>
@@ -198,7 +198,7 @@ export default function MessageInput({
         <button
           type="submit"
           disabled={(!text.trim() && !selectedFile) || uploading || disabled}
-          className="flex h-10 w-10 shrink-0 self-center items-center justify-center rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition hover:scale-105 active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+          className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 self-center items-center justify-center rounded-xl sm:rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition hover:scale-105 active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
           title="Send message"
         >
           {uploading ? (

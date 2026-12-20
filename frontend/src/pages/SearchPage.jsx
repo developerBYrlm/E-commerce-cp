@@ -1,5 +1,5 @@
-import { Link, useSearchParams } from "react-router-dom";
-import { BadgeCheck, Clock, MapPin, Search, Star, Store, X, SlidersHorizontal } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowUpRight, BadgeCheck, Clock, MapPin, MessageSquare, Search, Star, Store, User, X, SlidersHorizontal } from "lucide-react";
 import SearchBar from "../components/SearchBar";
 import ShopCard from "../components/ShopCard";
 import MapView from "../components/MapView";
@@ -157,20 +157,20 @@ export default function SearchPage() {
   const subDistricts = activeDistrict ? getSubDistrictsByDistrict(activeDistrict) : [];
 
   return (
-    <div className="mx-auto max-w-7xl px-5 py-12 lg:px-8">
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-5 sm:py-12 lg:px-8">
       {/* Search Header Banner */}
-      <div className="rounded-[30px] bg-[#eaf0e4] dark:bg-[#12231b] p-7 sm:p-10 shadow-xs">
-        <p className="text-xs font-bold uppercase tracking-[.2em] text-emerald-700">
+      <div className="rounded-[24px] sm:rounded-[30px] bg-[#eaf0e4] dark:bg-[#12231b] p-4 sm:p-10 shadow-xs">
+        <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[.2em] text-emerald-700">
           Local discovery
         </p>
-        <h1 className="mt-3 text-4xl font-extrabold tracking-tight text-forest sm:text-5xl">
+        <h1 className="mt-2 sm:mt-3 text-2xl sm:text-5xl font-extrabold tracking-tight text-forest">
           Good things, found nearby.
         </h1>
-        <p className="mt-3 text-slate-600">
+        <p className="mt-2 sm:mt-3 text-sm sm:text-base text-slate-600">
           Search local places, makers, products, and helpful services across Bangladesh.
         </p>
 
-        <div className="mt-7 max-w-2xl">
+        <div className="mt-5 sm:mt-7 max-w-2xl">
           <SearchBar large initialQuery={params.get("q") || ""} />
         </div>
 
@@ -236,7 +236,7 @@ export default function SearchPage() {
 
         {/* Expandable Comprehensive Search Filters Panel */}
         {(showFilters || activeFilterCount > 0) && (
-          <div className="mt-5 rounded-2xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200/80 space-y-4">
+          <div className="mt-4 sm:mt-5 rounded-2xl bg-white p-3.5 sm:p-5 shadow-sm border border-slate-200/80 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-forest uppercase tracking-wider flex items-center gap-1.5">
                 <SlidersHorizontal size={13} className="text-emerald-700" />
@@ -517,19 +517,44 @@ export default function SearchPage() {
 }
 
 function ResultCard({ item, kind }) {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const ownerId = item.owner?._id || item.owner || item.shop?.owner?._id || item.shop?.owner;
+  const ownerName = item.owner?.name || item.shop?.ownerName || item.shop?.owner?.name;
+  const isOwnListing = Boolean(user && ownerId && String(user.id || user._id) === String(ownerId));
+
+  function handleMessageClick(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!ownerId) {
+      toast.error("Owner information unavailable");
+      return;
+    }
+    if (!user) {
+      toast("Please log in to message the shop owner", { icon: "🔒" });
+      navigate(`/login?redirect=${encodeURIComponent(`/messages?with=${ownerId}`)}`);
+      return;
+    }
+    if (isOwnListing) {
+      toast.error("You own this listing");
+      return;
+    }
+    navigate(`/messages?with=${ownerId}`);
+  }
+
   return (
     <Link
       to={`/${kind}/${item._id}`}
-      className="overflow-hidden rounded-3xl bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
+      className="flex flex-col overflow-hidden rounded-3xl bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
     >
       <ProductImageSlider
         images={item.images}
         alt={item.name}
-        className="h-40 w-full"
+        className="h-40 w-full shrink-0"
         rounded="rounded-none"
         fallbackIcon={Store}
       />
-      <div className="p-4">
+      <div className="flex flex-1 flex-col p-4">
         <p className="truncate text-xs font-semibold text-emerald-700 flex items-center gap-1.5">
           <span className="truncate">{item.shop?.name || "Independent local"}</span>
           {isVerified(item.shop) && <VerifiedBadge size={13} title="Verified Shop" />}
@@ -538,6 +563,12 @@ function ResultCard({ item, kind }) {
           <span className="truncate">{item.name}</span>
           {isVerified(item) && <VerifiedBadge size={15} title="Verified Listing" />}
         </h3>
+        {user?.role === "admin" && (kind === "products" || kind === "services") && ownerName && (
+          <p className="mt-1 inline-flex max-w-full items-center gap-1 self-start rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-forest">
+            <User size={11} className="shrink-0 text-emerald-700" />
+            <span className="truncate">Owner: {ownerName}</span>
+          </p>
+        )}
         <p className="mt-2 truncate text-xs text-slate-500">
           {item.shop?.ownerName ? `${item.shop.ownerName} · ` : ""}
           {[item.shop?.area, item.shop?.subDistrict, item.shop?.district].filter(Boolean).join(", ") ||
@@ -551,9 +582,27 @@ function ResultCard({ item, kind }) {
             {Number(item.rating || 0).toFixed(1)}
           </span>
         </p>
-        <p className="mt-3 font-extrabold text-forest">
-          {formatCurrency(item.discountPrice || item.price)}
-        </p>
+        <div className="mt-auto flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+          <p className="font-extrabold text-forest">
+            {formatCurrency(item.discountPrice || item.price)}
+          </p>
+          <div className="flex items-center gap-1.5">
+            {ownerId && !isOwnListing && (
+              <button
+                type="button"
+                onClick={handleMessageClick}
+                title="Message shop owner"
+                aria-label="Message shop owner"
+                className="grid h-8 w-8 place-items-center rounded-full border border-forest/15 bg-cream/80 text-forest shadow-2xs transition hover:bg-forest hover:text-white"
+              >
+                <MessageSquare size={14} />
+              </button>
+            )}
+            <span className="grid h-8 w-8 place-items-center rounded-full bg-emerald-50 text-emerald-700">
+              <ArrowUpRight size={14} />
+            </span>
+          </div>
+        </div>
       </div>
     </Link>
   );

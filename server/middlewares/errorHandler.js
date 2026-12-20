@@ -13,7 +13,10 @@ export function errorHandler(error, req, res, _next) {
       message = `Upload error: ${error.message}`;
     }
   } else if (error.code === 11000) {
-    message = "A record with this value already exists";
+    const isEmailDup = Boolean(error?.keyPattern?.email) || String(error.message || "").toLowerCase().includes("email");
+    message = isEmailDup
+      ? "Email already exists. Please use a different email address."
+      : "A record with this value already exists";
   } else if (error.status >= 500 && process.env.NODE_ENV === "production") {
     message = "An unexpected server error occurred";
   }

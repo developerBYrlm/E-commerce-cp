@@ -21,6 +21,7 @@ export default function AuthPage({ mode = "login" }) {
   const [busy, setBusy] = useState(false);
   const [loadingStep, setLoadingStep] = useState(1);
   const [notice, setNotice] = useState("");
+  const [formError, setFormError] = useState("");
   const [location, setLocation] = useState({});
   const [shopCategories, setShopCategories] = useState([]);
   const googleButtonRef = useRef(null);
@@ -30,13 +31,67 @@ export default function AuthPage({ mode = "login" }) {
     redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//")
       ? redirectParam
       : "/dashboard";
-  const { register, handleSubmit, control, formState: { errors } } = useForm({
+  const { register, handleSubmit, control, setError, clearErrors, formState: { errors } } = useForm({
     defaultValues: { role: params.get("role") === "owner" ? "owner" : "customer" },
   });
   const selectedRole = useWatch({ control, name: "role" });
   const categoryQuery = useCollection("/categories", { limit: 100 });
   const resetMode = mode === "forgot" || mode === "reset";
   const registerMode = mode === "register";
+
+  useEffect(() => {
+    if (user || mode !== "login" || !googleClientId || !googleButtonRef.current) return undefined;
+    let disposed = false;
+    const renderGoogleButton = () => {
+      if (disposed || !window.google?.accounts?.id || !googleButtonRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async ({ credential }) => {
+          setBusy(true);
+          setLoadingStep(1);
+          const stepTimer = setTimeout(() => setLoadingStep(2), 1000);
+          const minWait = new Promise((resolve) => setTimeout(resolve, 2000));
+          try {
+            const [result] = await Promise.all([
+              googleLogin({ credential }).catch((err) => ({ error: err })),
+              minWait,
+            ]);
+            if (result?.error) throw result.error;
+            toast.success("Welcome to LocalSphere!");
+            navigate(redirectTarget, { replace: true });
+          } catch (error) {
+            toast.error(error.message);
+          } finally {
+            clearTimeout(stepTimer);
+            setBusy(false);
+            setLoadingStep(1);
+          }
+        },
+      });
+      window.google.accounts.id.renderButton(googleButtonRef.current, {
+        theme: "outline", size: "large", shape: "pill", width: Math.min(360, Math.max(260, window.innerWidth - 48)),
+      });
+    };
+    let script = document.querySelector('script[data-google-identity="true"]');
+    if (window.google?.accounts?.id) {
+      renderGoogleButton();
+    } else {
+      if (!script) {
+        script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.dataset.googleIdentity = "true";
+        document.head.appendChild(script);
+      }
+      script.addEventListener("load", renderGoogleButton);
+      script.addEventListener("error", () => toast.error("Google sign-in could not be loaded"));
+    }
+    return () => {
+      disposed = true;
+      script?.removeEventListener("load", renderGoogleButton);
+    };
+  }, [user, googleClientId, googleLogin, mode, navigate, redirectTarget]);
 
   // If user is already authenticated, do not permit re-signing in until they sign out
   if (user) {
@@ -78,60 +133,6 @@ export default function AuthPage({ mode = "login" }) {
     );
   }
 
-  useEffect(() => {
-    if (mode !== "login" || !googleClientId || !googleButtonRef.current) return undefined;
-    let disposed = false;
-    const renderGoogleButton = () => {
-      if (disposed || !window.google?.accounts?.id || !googleButtonRef.current) return;
-      window.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: async ({ credential }) => {
-          setBusy(true);
-          setLoadingStep(1);
-          const stepTimer = setTimeout(() => setLoadingStep(2), 1000);
-          const minWait = new Promise((resolve) => setTimeout(resolve, 2000));
-          try {
-            const [result] = await Promise.all([
-              googleLogin({ credential }).catch((err) => ({ error: err })),
-              minWait,
-            ]);
-            if (result?.error) throw result.error;
-            toast.success("Welcome to LocalSphere!");
-            navigate(redirectTarget, { replace: true });
-          } catch (error) {
-            toast.error(error.message);
-          } finally {
-            clearTimeout(stepTimer);
-            setBusy(false);
-            setLoadingStep(1);
-          }
-        },
-      });
-      window.google.accounts.id.renderButton(googleButtonRef.current, {
-        theme: "outline", size: "large", shape: "pill", width: 360,
-      });
-    };
-    let script = document.querySelector('script[data-google-identity="true"]');
-    if (window.google?.accounts?.id) {
-      renderGoogleButton();
-    } else {
-      if (!script) {
-        script = document.createElement("script");
-        script.src = "https://accounts.google.com/gsi/client";
-        script.async = true;
-        script.defer = true;
-        script.dataset.googleIdentity = "true";
-        document.head.appendChild(script);
-      }
-      script.addEventListener("load", renderGoogleButton);
-      script.addEventListener("error", () => toast.error("Google sign-in could not be loaded"));
-    }
-    return () => {
-      disposed = true;
-      script?.removeEventListener("load", renderGoogleButton);
-    };
-  }, [googleClientId, googleLogin, mode, navigate, redirectTarget]);
-
   async function onSubmit(values) {
     if (user) {
       toast.error("আপনি ইতিমধ্যে সাইন ইন আছেন। অন্য অ্যাকাউন্টে প্রবেশ করতে প্রথমে সাইন আউট করুন।");
@@ -153,6 +154,8 @@ export default function AuthPage({ mode = "login" }) {
     }
 
     const waitDuration = mode === "login" ? 2000 : 1500;
+    setFormError("");
+    clearErrors();
     setBusy(true);
     setLoadingStep(1);
     const stepTimer = setTimeout(() => setLoadingStep(2), mode === "login" ? 1000 : 750);
@@ -195,7 +198,11 @@ export default function AuthPage({ mode = "login" }) {
         setNotice(result.data?.message || "Password updated successfully");
       }
     } catch (error) {
-      toast.error(error.message);
+      setFormError(error.message);
+      if (error?.data?.field === "email" || String(error.message || "").toLowerCase().includes("email")) {
+        setError("email", { type: "server", message: error.message });
+      }
+      toast.error(error.message, { id: "auth-submit-error" });
     } finally {
       clearTimeout(stepTimer);
       setBusy(false);
@@ -203,7 +210,7 @@ export default function AuthPage({ mode = "login" }) {
     }
   }
 
-  return <div className="mx-auto grid min-h-[75vh] max-w-7xl items-center gap-10 px-5 py-12 lg:grid-cols-2 lg:px-8">
+  return <div className="mx-auto grid min-h-[75vh] max-w-7xl items-center gap-8 px-4 py-6 sm:gap-10 sm:px-5 sm:py-12 lg:grid-cols-2 lg:px-8">
     <div className="hidden overflow-hidden rounded-[32px] bg-forest p-10 text-white lg:block">
       <Link to="/" className="inline-flex items-center">
         <BrandLogo size="md" variant="dark" />
@@ -216,8 +223,8 @@ export default function AuthPage({ mode = "login" }) {
         {busy && <ModernAuthLoader mode={mode} step={loadingStep} />}
       </AnimatePresence>
       <Link to="/" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-500"><ArrowLeft size={16} /> Back to LocalSphere</Link>
-      <p className="mt-8 text-xs font-bold uppercase tracking-[.18em] text-emerald-700">{resetMode ? "Account help" : registerMode ? "Join the neighborhood" : "Welcome back"}</p>
-      <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-forest">{mode === "login" ? "Good to see you." : mode === "register" ? "Find your kind of local." : mode === "forgot" ? "Forgot your password?" : "Choose a new password"}</h2>
+      <p className="mt-5 sm:mt-8 text-xs font-bold uppercase tracking-[.18em] text-emerald-700">{resetMode ? "Account help" : registerMode ? "Join the neighborhood" : "Welcome back"}</p>
+      <h2 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-forest">{mode === "login" ? "Good to see you." : mode === "register" ? "Find your kind of local." : mode === "forgot" ? "Forgot your password?" : "Choose a new password"}</h2>
       <p className="mt-2 text-sm leading-6 text-slate-500">{mode === "login" ? "Sign in to pick up where you left off." : mode === "register" ? "Create an account and get to know your neighborhood." : "We'll help you get back into your account."}</p>
       {redirectParam?.includes("/messages") && (
         <div className="mt-6 rounded-2xl border border-emerald-300 bg-emerald-50/95 p-4 text-xs font-semibold text-emerald-900 shadow-sm flex items-center gap-2.5">
@@ -226,9 +233,27 @@ export default function AuthPage({ mode = "login" }) {
         </div>
       )}
       {notice ? <div className="mt-7 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}{mode === "reset" && <Link to="/login" className="mt-3 flex items-center gap-1 font-bold">Sign in <ArrowRight size={14} /></Link>}</div> : <form onSubmit={handleSubmit(onSubmit)} className="mt-7 space-y-4">
+        {formError && (
+          <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-semibold text-rose-700 shadow-2xs">
+            {formError}
+          </div>
+        )}
         {registerMode && <><label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Your name</span><input className="input input-bordered w-full rounded-xl bg-white" placeholder="Alex Morgan" {...register("name", { required: "Please enter your name", minLength: { value: 2, message: "Name must be at least 2 characters" } })} />{errors.name && <span className="text-xs text-red-600">{errors.name.message}</span>}</label>
           <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">I’m here as a</span><select className="select select-bordered w-full rounded-xl bg-white" {...register("role")}><option value="customer">Neighbor — discover local businesses</option><option value="owner">Business owner — grow my local business</option></select></label>
-          <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Phone number{selectedRole === "owner" ? " (required)" : ""}</span><input required={selectedRole === "owner"} className="input input-bordered w-full rounded-xl bg-white" maxLength={30} placeholder="+880…" {...register("phone")} /></label>
+          <label className="form-control gap-2">
+            <span className="text-sm font-semibold text-forest">Phone number *</span>
+            <input
+              required
+              className="input input-bordered w-full rounded-xl bg-white"
+              maxLength={30}
+              placeholder="+8801XXXXXXXXX"
+              {...register("phone", {
+                required: "Phone number is required",
+                minLength: { value: 7, message: "Enter a valid phone number" },
+              })}
+            />
+            {errors.phone && <span className="text-xs text-red-600">{errors.phone.message}</span>}
+          </label>
           <div className="rounded-2xl border border-slate-100 bg-white p-4">
             <p className="mb-1 text-sm font-bold text-forest">
               {selectedRole === "owner" ? "Your Fixed Business Location (Bangladesh)" : "Your Bangladesh location"}
@@ -245,9 +270,30 @@ export default function AuthPage({ mode = "login" }) {
               defaultMapOpen={selectedRole === "owner"}
             />
           </div>
-          {selectedRole === "owner" && <fieldset className="rounded-2xl border border-slate-100 bg-white p-4"><legend className="px-1 text-sm font-bold text-forest">Business categories (choose at least one)</legend>{categoryQuery.isLoading ? <p className="text-xs text-slate-500">Loading categories…</p> : categoryQuery.isError ? <p role="alert" className="text-xs text-red-700">{categoryQuery.error.message}</p> : <div className="grid max-h-48 grid-cols-2 gap-2 overflow-y-auto">{(categoryQuery.data?.items || []).filter((item) => ["shop", "all"].includes(item.type)).slice().sort((a, b) => a.name.localeCompare(b.name)).map((category) => <label key={category._id} className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" className="checkbox checkbox-sm checkbox-success" checked={shopCategories.includes(category._id)} onChange={(event) => setShopCategories((current) => event.target.checked ? [...current, category._id] : current.filter((id) => id !== category._id))} />{category.name}</label>)}</div>}{shopCategories.length > 10 && <p className="mt-2 text-xs text-red-600">Select no more than 10 categories.</p>}</fieldset>}</>}
-        {(mode === "login" || registerMode || mode === "forgot") && <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Email address</span><input type="email" className="input input-bordered w-full rounded-xl bg-white" placeholder="you@example.com" {...register("email", { required: "Email is required", pattern: { value: /^\S+@\S+\.\S+$/, message: "Enter a valid email" } })} />{errors.email && <span className="text-xs text-red-600">{errors.email.message}</span>}</label>}
-        {(mode === "login" || registerMode || mode === "reset") && <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Password</span><span className="relative"><input type={showPassword ? "text" : "password"} className="input input-bordered w-full rounded-xl bg-white pr-12" placeholder={registerMode || mode === "reset" ? "At least 10 characters" : "Your password"} {...register("password", { required: "Password is required", minLength: { value: 10, message: "Password must be at least 10 characters" } })} /><button type="button" className="absolute right-3 top-3 text-slate-400" aria-label="Toggle password visibility" onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span>{errors.password && <span className="text-xs text-red-600">{errors.password.message}</span>}</label>}
+          {selectedRole === "owner" && <fieldset className="rounded-2xl border border-slate-100 bg-white p-3.5 sm:p-4"><legend className="px-1 text-sm font-bold text-forest">Business categories (choose at least one)</legend>{categoryQuery.isLoading ? <p className="text-xs text-slate-500">Loading categories…</p> : categoryQuery.isError ? <p role="alert" className="text-xs text-red-700">{categoryQuery.error.message}</p> : <div className="grid max-h-48 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">{(categoryQuery.data?.items || []).filter((item) => ["shop", "all"].includes(item.type)).slice().sort((a, b) => a.name.localeCompare(b.name)).map((category) => <label key={category._id} className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" className="checkbox checkbox-sm checkbox-success" checked={shopCategories.includes(category._id)} onChange={(event) => setShopCategories((current) => event.target.checked ? [...current, category._id] : current.filter((id) => id !== category._id))} />{category.name}</label>)}</div>}{shopCategories.length > 10 && <p className="mt-2 text-xs text-red-600">Select no more than 10 categories.</p>}</fieldset>}</>}
+        {(mode === "login" || registerMode || mode === "forgot") && <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Email address{registerMode ? " (unique per account)" : ""}</span><input type="email" className="input input-bordered w-full rounded-xl bg-white" placeholder="you@example.com" {...register("email", { required: "Email is required", pattern: { value: /^\S+@\S+\.\S+$/, message: "Enter a valid email" } })} />{errors.email && <span className="text-xs text-red-600">{errors.email.message}</span>}</label>}
+        {(mode === "login" || registerMode || mode === "reset") && (
+          <label className="form-control gap-2">
+            <span className="text-sm font-semibold text-forest">Password</span>
+            <span className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                className="input input-bordered w-full rounded-xl bg-white pr-12"
+                placeholder={registerMode || mode === "reset" ? "At least 10 characters" : "Your password"}
+                {...register("password", {
+                  required: "Password is required",
+                  ...(registerMode || mode === "reset"
+                    ? { minLength: { value: 10, message: "Password must be at least 10 characters" } }
+                    : {}),
+                })}
+              />
+              <button type="button" className="absolute right-3 top-3 text-slate-400" aria-label="Toggle password visibility" onClick={() => setShowPassword(!showPassword)}>
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </span>
+            {errors.password && <span className="text-xs text-red-600">{errors.password.message}</span>}
+          </label>
+        )}
         {mode === "login" && <div className="text-right"><Link to="/forgot-password" className="text-xs font-semibold text-emerald-700">Forgot password?</Link></div>}
         <button
           disabled={busy}

@@ -1,46 +1,36 @@
 import { useState, useMemo, Component } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
   ChevronDown,
-  ChevronUp,
   Compass,
-  Heart,
   LocateFixed,
   MapPin,
-  MessageSquare,
   MoveUpRight,
   Package,
   Rotate3d,
   Sparkles,
-  Star,
   Store,
-  Users,
-  WandSparkles,
   Wrench,
   X,
   Zap,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import toast from "react-hot-toast";
 import SearchBar from "../components/SearchBar";
-import ShopCard from "../components/ShopCard";
-import { CardSkeleton } from "../components/Loader";
 import ProductImageSlider from "../components/ProductImageSlider";
 import { useCollection } from "../hooks/useApi";
 import { useAuth } from "../contexts/AuthContext";
 import { formatCurrency } from "../utils/currency";
 import { getImageUrl } from "../utils/imageUrl";
-import { calculateLocationScore } from "../utils/proximity";
 import Hero3DIsland from "../components/3d/Hero3DIsland";
 import DiscountDealsShowcase from "../components/DiscountDealsShowcase";
 import ServiceDealsShowcase from "../components/ServiceDealsShowcase";
 import Card3DTilt from "../components/3d/Card3DTilt";
 import Background3DParticles from "../components/3d/Background3DParticles";
 import AdsClipsShowcase from "../components/AdsClipsShowcase";
+import NeighborhoodActivity3DHub from "../components/3d/NeighborhoodActivity3DHub";
 import MapView from "../components/MapView";
 import { BANGLADESH_DISTRICTS } from "../../../shared/bangladeshAdministrativeData.js";
 import { VerifiedBadge, isVerified } from "../utils/verification";
@@ -240,11 +230,7 @@ function SectionHeading({ eyebrow, title, note, link, mapLink, action = "Explore
 export default function Home() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const shopsQuery = useCollection("/shops", { limit: 4, popular: true });
-  const productsQuery = useCollection("/products", { limit: 4, trending: true });
-  const servicesQuery = useCollection("/services", { limit: 4, trending: true });
   const postsQuery = useCollection("/posts", { limit: 3 });
-  const shops = shopsQuery.data?.items || [];
 
   // Dedicated catalog collections for the 6 Category Interactive 3D Drawer
   const [activeCategory, setActiveCategory] = useState(null);
@@ -254,9 +240,9 @@ export default function Home() {
   const [liveMapType, setLiveMapType] = useState("all"); // "all" | "shop" | "product" | "service" | "post"
   const [liveMapDistrict, setLiveMapDistrict] = useState("");
 
-  const catalogShopsQuery = useCollection("/shops", { limit: 50 });
-  const catalogProductsQuery = useCollection("/products", { limit: 50 });
-  const catalogServicesQuery = useCollection("/services", { limit: 50 });
+  const catalogShopsQuery = useCollection("/shops", { limit: 100 });
+  const catalogProductsQuery = useCollection("/products", { limit: 100 });
+  const catalogServicesQuery = useCollection("/services", { limit: 100 });
 
   const allCatalogShops = catalogShopsQuery.data?.items || [];
   const allCatalogProducts = catalogProductsQuery.data?.items || [];
@@ -350,28 +336,6 @@ export default function Home() {
     return [...pool].sort(() => 0.5 - Math.random()).slice(0, 4);
   }, [allCatalogShops]);
 
-  function handleItemMessage(item) {
-    const ownerId = item.owner?._id || item.owner || item.shop?.owner?._id || item.shop?.owner;
-    if (!ownerId) {
-      toast.error("Owner information unavailable");
-      return;
-    }
-    if (!user) {
-      toast("Please log in to message the shop owner", { icon: "🔒" });
-      navigate(`/login?redirect=${encodeURIComponent(`/messages?with=${ownerId}`)}`);
-      return;
-    }
-    if (String(user.id || user._id) === String(ownerId)) {
-      toast.error("You own this listing");
-      return;
-    }
-    if (user.role === "owner") {
-      toast.error("Shop owners cannot message other shop owners");
-      return;
-    }
-    navigate(`/messages?with=${ownerId}`);
-  }
-
   return (
     <div className="relative overflow-hidden">
       {/* Ambient 3D Particle Cloud */}
@@ -383,34 +347,34 @@ export default function Home() {
         <div className="pointer-events-none absolute -right-28 -top-40 h-[540px] w-[540px] rounded-full bg-lime/30 blur-3xl" />
         <div className="pointer-events-none absolute bottom-0 left-0 h-96 w-96 rounded-full bg-emerald-200/40 blur-3xl" />
 
-        <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-5 pb-16 lg:grid-cols-[1fr_1.05fr] lg:px-8 lg:pb-24">
+        <div className="relative mx-auto grid max-w-7xl items-center gap-7 sm:gap-10 px-4 pb-10 sm:px-5 sm:pb-16 lg:grid-cols-[1fr_1.05fr] lg:px-8 lg:pb-24">
           {/* Left Column: Headline, Search & Interactive Badges */}
           <motion.div
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6 }}
-            className="z-10"
+            className="z-10 min-w-0"
           >
-            <div className="inline-flex items-center gap-2 rounded-full border border-forest/15 bg-white/90 px-3.5 py-1.5 text-xs font-bold text-forest shadow-sm backdrop-blur-md">
-              <span className="grid h-6 w-6 place-items-center rounded-full bg-lime text-forest">
+            <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-forest/15 bg-white/90 px-3 py-1 sm:px-3.5 sm:py-1.5 text-[11px] sm:text-xs font-bold text-forest shadow-sm backdrop-blur-md">
+              <span className="grid h-5 w-5 sm:h-6 sm:w-6 shrink-0 place-items-center rounded-full bg-lime text-forest">
                 <Rotate3d size={13} className="animate-spin" style={{ animationDuration: "10s" }} />
               </span>
-              <span>Interactive 3D Neighborhood Experience</span>
+              <span className="truncate">Interactive 3D Neighborhood Experience</span>
             </div>
 
-            <h1 className="mt-6 max-w-xl text-[clamp(2.75rem,5.8vw,5.2rem)] font-black leading-[.98] tracking-[-.055em] text-forest">
+            <h1 className="mt-4 sm:mt-6 max-w-xl text-[clamp(2.2rem,9vw,3.1rem)] sm:text-[clamp(2.75rem,5.8vw,5.2rem)] font-black leading-[1] sm:leading-[.98] tracking-[-.055em] text-forest">
               Find your kind of{" "}
               <span className="relative whitespace-nowrap">
                 local.
-                <span className="absolute -bottom-2 left-0 h-3 w-full -rotate-2 rounded-[50%] bg-lime/80" />
+                <span className="absolute -bottom-1.5 sm:-bottom-2 left-0 h-2.5 sm:h-3 w-full -rotate-2 rounded-[50%] bg-lime/80" />
               </span>
             </h1>
 
-            <p className="mt-6 max-w-lg text-base leading-relaxed text-slate-600 sm:text-lg">
+            <p className="mt-4 sm:mt-6 max-w-lg text-sm sm:text-lg leading-relaxed text-slate-600">
               Explore your community in physical 3D space: brilliant little shops, certified local makers, and friendly services right around you.
             </p>
 
-            <div className="mt-8">
+            <div className="mt-6 sm:mt-8">
               <SearchBar large />
             </div>
 
@@ -831,6 +795,11 @@ export default function Home() {
                                   ? [item.subDistrict, item.district].filter(Boolean).join(", ") || "Local Store"
                                   : item.shop?.name || "Independent Seller"}
                               </p>
+                              {user?.role === "admin" && (isProduct || isService) && (item.owner?.name || item.shop?.ownerName || item.shop?.owner?.name) && (
+                                <p className="mt-0.5 text-[10px] font-bold text-emerald-800 line-clamp-1">
+                                  Owner: {item.owner?.name || item.shop?.ownerName || item.shop?.owner?.name}
+                                </p>
+                              )}
                             </div>
                           </div>
 
@@ -868,7 +837,7 @@ export default function Home() {
       </section >
 
       {/* EXCLUSIVE NEIGHBORHOOD DISCOUNTS: PRODUCTS & SERVICES AD SHOWCASE */}
-      <section className="relative z-10 mx-auto max-w-7xl px-5 py-16 sm:py-20 lg:px-8 space-y-14">
+      <section className="relative z-10 mx-auto max-w-7xl px-4 py-10 sm:px-5 sm:py-20 lg:px-8 space-y-10 sm:space-y-14">
         {/* 1. PRODUCT DISCOUNT AD SHOWCASE */}
         <div>
           <SectionHeading
@@ -897,7 +866,7 @@ export default function Home() {
       </section>
 
       {/* LIVE NEIGHBORHOOD MAP EXPLORER (SHOPS, PRODUCTS, SERVICES & STORIES) */}
-      <section id="live-neighborhood-map" className="relative z-10 mx-auto max-w-7xl px-5 py-10 sm:py-14 lg:px-8">
+      <section id="live-neighborhood-map" className="relative z-10 mx-auto max-w-7xl px-4 py-8 sm:px-5 sm:py-14 lg:px-8">
         <SectionHeading
           eyebrow="Explore Everything on Map"
           title="Live Neighborhood Map"
@@ -953,328 +922,86 @@ export default function Home() {
               ? `Showing pinned ${liveMapType === "all" ? "listings" : `${liveMapType}s`} in ${liveMapDistrict}`
               : "Click any pin to inspect pricing, shop info, or get Google Maps directions"
           }
-          heightClass="h-[460px]"
+          heightClass="h-[340px] sm:h-[460px]"
           emptyMessage="No listings match that category or district filter on the map."
         />
       </section>
 
-      {/* NEIGHBORS' FAVORITES (SHOPS) */}
-      < section className="relative z-10 mx-auto max-w-7xl px-5 py-16 sm:py-20 lg:px-8" >
-        <SectionHeading
-          eyebrow="Neighbors' favorites"
-          title="Worth a little detour"
-          note="Local places with a lot of heart."
-          link="/shops"
-          mapLink="/shops?view=map"
-        />
-        {
-          shopsQuery.isLoading ? (
-            <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {[1, 2, 3, 4].map((n) => (
-                <CardSkeleton key={n} />
-              ))}
-            </div>
-          ) : shops.length ? (
-            <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {shops.map((shop) => (
-                <Card3DTilt key={shop._id} maxTilt={10} scale={1.02} className="rounded-3xl">
-                  <ShopCard shop={shop} isNearby={Boolean(user && calculateLocationScore(shop, user) >= 500)} />
-                </Card3DTilt>
-              ))}
-            </div>
-          ) : (
-            <Card3DTilt maxTilt={8} className="rounded-3xl">
-              <div className="rounded-3xl border border-dashed border-forest/20 bg-white/70 p-10 text-center shadow-sm">
-                <Store className="mx-auto text-emerald-700" size={32} />
-                <p className="mt-3 font-bold text-forest">Your neighborhood is ready to meet you</p>
-                <p className="mt-1 text-sm text-slate-500">Be the first local business to join LocalSphere.</p>
-                <Link
-                  to={user ? (user.role === "owner" ? "/dashboard?tab=shop" : "/dashboard") : "/register"}
-                  className="btn mt-5 rounded-full border-0 bg-forest text-white"
-                >
-                  Bring your business here
-                </Link>
-              </div>
-            </Card3DTilt>
-          )
-        }
-      </section >
-
-      {/* MADE AROUND HERE (PRODUCTS) */}
-      <section className="relative z-10 bg-[#e9f0e3] dark:bg-[#102018] py-16 sm:py-20">
-        <div className="mx-auto max-w-7xl px-5 lg:px-8">
-          <SectionHeading eyebrow="Made around here" title="Good finds. Close by." link="/products" mapLink="/products?view=map" />
-          {productsQuery.isLoading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {[1, 2, 3, 4].map((n) => (
-                <CardSkeleton key={n} />
-              ))}
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {(productsQuery.data?.items || []).map((item) => (
-                <Link to={`/products/${item._id}`} key={item._id} className="block">
-                  <Card3DTilt
-                    maxTilt={14}
-                    scale={1.03}
-                    className="overflow-hidden rounded-3xl bg-white p-3 shadow-sm transition hover:shadow-lg"
-                  >
-                    <ProductImageSlider
-                      images={item.images}
-                      alt={item.name}
-                      className="h-44 w-full"
-                      rounded="rounded-2xl"
-                      fallbackIcon={Sparkles}
-                    />
-                    <div className="px-2 pb-2 pt-4">
-                      <p className="truncate font-bold text-forest flex items-center gap-1.5">
-                        <span className="truncate">{item.name}</span>
-                        {isVerified(item) && <VerifiedBadge size={14} title="Verified Product" />}
-                      </p>
-                      <p className="mt-1 text-sm text-slate-500 flex items-center gap-1.5">
-                        <span className="truncate">{item.shop?.ownerName || item.shop?.name || "Independent maker"}</span>
-                        {isVerified(item.shop) && <VerifiedBadge size={13} title="Verified Shop" />}
-                      </p>
-                      {(Boolean(user && calculateLocationScore(item, user) >= 500) || item.soldCount > 0) && (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          {user && calculateLocationScore(item, user) >= 500 && (
-                            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
-                              📍 In your area
-                            </span>
-                          )}
-                          {item.soldCount > 0 && (
-                            <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
-                              🔥 {item.soldCount} sold
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      <p className="mt-1.5 truncate text-xs text-slate-400">
-                        {[item.shop?.category?.name, item.shop?.area, item.shop?.subDistrict, item.shop?.district]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                      <div className="mt-3 flex items-center justify-between">
-                        <span className="font-extrabold text-forest">
-                          {item.isNegotiable ? "Negotiable" : formatCurrency(item.discountPrice || item.price)}
-                        </span>
-                        {user?.role !== "owner" && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              handleItemMessage(item);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-full border border-forest/15 bg-cream/70 px-2.5 py-1 text-[11px] font-semibold text-forest shadow-xs transition hover:bg-forest hover:text-white"
-                          >
-                            <MessageSquare size={12} /> Message
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </Card3DTilt>
-                </Link>
-              ))}
-            </div>
-          )}
-          {!productsQuery.isLoading && !productsQuery.data?.items?.length && (
-            <p className="rounded-2xl bg-white/60 p-8 text-center text-sm text-slate-500">
-              New local finds are on their way.
-            </p>
-          )}
-        </div>
-      </section>
-
-      {/* LOCAL EXPERTISE (SERVICES) */}
-      <section className="relative z-10 mx-auto max-w-7xl px-5 py-16 sm:py-20 lg:px-8">
-        <SectionHeading
-          eyebrow="Local expertise"
-          title="Services from your neighbors"
-          note="Book trusted help and talent close to home."
-          link="/services"
-          mapLink="/services?view=map"
-        />
-        {
-          servicesQuery.isLoading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {[1, 2, 3, 4].map((n) => (
-                <CardSkeleton key={n} />
-              ))}
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {(servicesQuery.data?.items || []).map((item) => (
-                <Link to={`/services/${item._id}`} key={item._id} className="block">
-                  <Card3DTilt
-                    maxTilt={14}
-                    scale={1.03}
-                    className="overflow-hidden rounded-3xl bg-white p-3 shadow-sm transition hover:shadow-lg"
-                  >
-                    <ProductImageSlider
-                      images={item.images}
-                      alt={item.name}
-                      className="h-40 w-full"
-                      rounded="rounded-2xl"
-                      fallbackIcon={Store}
-                    />
-                    <div className="px-2 pb-2 pt-4">
-                      <p className="truncate font-bold text-forest flex items-center gap-1.5">
-                        <span className="truncate">{item.name}</span>
-                        {isVerified(item) && <VerifiedBadge size={14} title="Verified Service" />}
-                      </p>
-                      <p className="mt-1 text-sm text-slate-500 flex items-center gap-1.5">
-                        <span className="truncate">{item.shop?.name || "Local professional"}</span>
-                        {isVerified(item.shop) && <VerifiedBadge size={13} title="Verified Shop" />}
-                      </p>
-                      {(Boolean(user && calculateLocationScore(item, user) >= 500) || item.bookingCount > 0) && (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          {user && calculateLocationScore(item, user) >= 500 && (
-                            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
-                              📍 In your area
-                            </span>
-                          )}
-                          {item.bookingCount > 0 && (
-                            <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
-                              ⭐ {item.bookingCount} booked
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      <p className="mt-1.5 truncate text-xs text-slate-400">
-                        {[item.shop?.category?.name, item.shop?.area, item.shop?.subDistrict, item.shop?.district]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                      <div className="mt-3 flex items-center justify-between">
-                        <span className="font-extrabold text-forest">
-                          {item.isNegotiable ? "Negotiable" : formatCurrency(item.price)}
-                        </span>
-                        {user?.role !== "owner" && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              handleItemMessage(item);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-full border border-forest/15 bg-cream/70 px-2.5 py-1 text-[11px] font-semibold text-forest shadow-xs transition hover:bg-forest hover:text-white"
-                          >
-                            <MessageSquare size={12} /> Message
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </Card3DTilt>
-                </Link>
-              ))}
-            </div>
-          )
-        }
-        {
-          !servicesQuery.isLoading && !servicesQuery.data?.items?.length && (
-            <p className="rounded-2xl bg-cream p-8 text-center text-sm text-slate-500">
-              Local services will appear here soon.
-            </p>
-          )
-        }
-      </section >
-
-      {/* COMMUNITY FEED STORY */}
-      < section className="relative z-10 mx-auto max-w-7xl px-5 py-16 sm:py-20 lg:px-8" >
-        <div className="grid gap-12 lg:grid-cols-[.8fr_1.2fr] lg:items-center">
+      {/* COMMUNITY FEED STORY + INTERACTIVE 3D CLIPS & SHORTCUTS HUB */}
+      <section className="relative z-10 mx-auto max-w-7xl px-4 py-10 sm:px-5 sm:py-20 lg:px-8">
+        <div className="grid gap-7 sm:gap-10 lg:grid-cols-[0.78fr_1.22fr] lg:items-center">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[.2em] text-emerald-800">
+            <p className="text-xs font-bold uppercase tracking-[.2em] text-emerald-800 dark:text-lime">
               The LocalSphere feeling
             </p>
-            <h2 className="mt-3 text-4xl font-extrabold tracking-tight text-forest sm:text-5xl">
+            <h2 className="mt-2 sm:mt-3 text-3xl font-extrabold tracking-tight text-forest dark:text-white sm:text-5xl">
               Small business.
               <br />
               Big neighborhood energy.
             </h2>
-            <p className="mt-5 max-w-md leading-relaxed text-slate-600">
-              A haircut, a handmade gift, or a really good coffee. Find it nearby in 3D and let your next favorite know you found them here.
+            <p className="mt-3 sm:mt-5 max-w-md text-sm sm:text-base leading-relaxed text-slate-600 dark:text-slate-300">
+              A haircut, a handmade gift, or a really good coffee. Find it nearby in 3D, watch live shop Clips, and jump straight to favorite spots.
             </p>
-            <Link
-              to="/feed"
-              className="btn mt-6 rounded-full border-0 bg-forest px-6 text-white shadow-lg transition hover:bg-forest/90"
-            >
-              See what's happening <ArrowRight size={16} />
-            </Link>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            {(postsQuery.data?.items || []).slice(0, 2).map((post) => (
-              <Link key={post._id} to={`/feed/${post._id}`} className="block">
-                <Card3DTilt maxTilt={10} className="overflow-hidden rounded-3xl bg-white shadow-sm">
-                  {post.images?.[0] ? (
-                    <img src={getImageUrl(post.images[0])} alt="" className="h-52 w-full object-cover" />
-                  ) : (
-                    <div className="grid h-52 place-items-center bg-lime/30">
-                      <WandSparkles size={36} className="text-forest" />
-                    </div>
-                  )}
-                  <div className="p-4">
-                    <p className="line-clamp-2 text-sm font-semibold text-forest">{post.body}</p>
-                    <span className="mt-3 inline-flex items-center gap-1 text-xs text-slate-500">
-                      <Heart size={13} /> {post.likes?.length || 0} neighbors like this
-                    </span>
-                  </div>
-                </Card3DTilt>
+            <div className="mt-5 sm:mt-6 flex flex-wrap items-center gap-2.5 sm:gap-3">
+              <Link
+                to="/feed"
+                className="btn btn-sm sm:btn-md rounded-full border-0 bg-forest px-5 sm:px-6 text-white shadow-lg transition hover:bg-forest/90"
+              >
+                See what's happening <ArrowRight size={15} />
               </Link>
-            ))}
-            {!postsQuery.data?.items?.length && (
-              <div className="col-span-2 rounded-3xl bg-white p-8 text-center shadow-sm">
-                <Users className="mx-auto text-emerald-700" />
-                <p className="mt-2 font-bold text-forest">A feed full of local stories</p>
-                <p className="mt-1 text-sm text-slate-500">
-                  Follow local shops to see what they are sharing.
-                </p>
-              </div>
-            )}
+              <Link
+                to="/clips"
+                className="btn btn-sm sm:btn-md rounded-full border border-forest/20 bg-white px-4 sm:px-5 text-forest shadow-xs transition hover:bg-lime/30 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                Watch Clips
+              </Link>
+            </div>
           </div>
+
+          <NeighborhoodActivity3DHub posts={allCatalogPosts} shops={allCatalogShops} />
         </div>
-      </section >
+      </section>
 
       {/* CTA BANNER */}
-      < section className="relative z-10 px-5 pb-16 sm:pb-20" >
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-8 overflow-hidden rounded-[36px] bg-forest p-8 text-white shadow-2xl sm:p-12 md:flex-row md:items-center">
+      <section className="relative z-10 px-4 pb-10 sm:px-5 sm:pb-20">
+        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-6 sm:gap-8 overflow-hidden rounded-[24px] sm:rounded-[36px] bg-forest p-5 sm:p-12 text-white shadow-2xl md:flex-row md:items-center">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-lime/20 px-3 py-1 text-xs font-bold uppercase tracking-wider text-lime">
+            <div className="inline-flex items-center gap-2 rounded-full bg-lime/20 px-3 py-1 text-[11px] sm:text-xs font-bold uppercase tracking-wider text-lime">
               <Sparkles size={12} />
               <span>Your neighborhood is waiting</span>
             </div>
-            <h2 className="mt-3 max-w-xl text-3xl font-extrabold tracking-tight sm:text-4xl">
+            <h2 className="mt-2.5 sm:mt-3 max-w-xl text-2xl font-extrabold tracking-tight sm:text-4xl">
               Make a little more room for local.
             </h2>
-            <p className="mt-3 text-sm text-white/70">
+            <p className="mt-2 sm:mt-3 text-xs sm:text-sm text-white/70">
               Discover what's nearby in 3D, or put your own small business on the neighborhood map.
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap gap-3">
+          <div className="flex shrink-0 flex-wrap gap-2.5 sm:gap-3">
             <Link
               to="/shops"
-              className="btn rounded-full border-0 bg-lime px-6 text-forest shadow-lg transition hover:bg-lime/90"
+              className="btn btn-sm sm:btn-md rounded-full border-0 bg-lime px-5 sm:px-6 text-forest shadow-lg transition hover:bg-lime/90"
             >
-              Explore nearby <MoveUpRight size={16} />
+              Explore nearby <MoveUpRight size={15} />
             </Link>
             {user ? (
               <Link
                 to={user.role === "owner" ? "/dashboard?tab=shop" : "/dashboard"}
-                className="btn rounded-full border border-white/20 bg-white/10 px-6 text-white backdrop-blur-md transition hover:bg-white/20"
+                className="btn btn-sm sm:btn-md rounded-full border border-white/20 bg-white/10 px-5 sm:px-6 text-white backdrop-blur-md transition hover:bg-white/20"
               >
-                {user.role === "owner" ? "Manage my business" : "Go to dashboard"} <ArrowUpRight size={16} />
+                {user.role === "owner" ? "Manage my business" : "Go to dashboard"} <ArrowUpRight size={15} />
               </Link>
             ) : (
               <Link
                 to="/register?role=owner"
-                className="btn rounded-full border border-white/20 bg-white/10 px-6 text-white backdrop-blur-md transition hover:bg-white/20"
+                className="btn btn-sm sm:btn-md rounded-full border border-white/20 bg-white/10 px-5 sm:px-6 text-white backdrop-blur-md transition hover:bg-white/20"
               >
-                I run a business <ArrowUpRight size={16} />
+                I run a business <ArrowUpRight size={15} />
               </Link>
             )}
           </div>
         </div>
-      </section >
+      </section>
     </div >
   );
 }

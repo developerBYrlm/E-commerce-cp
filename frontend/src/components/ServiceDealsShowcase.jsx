@@ -377,6 +377,11 @@ function ServiceAdWindowFrame({
                         {[shop.area, shop.district].filter(Boolean).join(", ")}
                       </p>
                     )}
+                    {user?.role === "admin" && (owner?.name || shop.ownerName) && (
+                      <p className="truncate text-[10px] font-bold text-cyan-800 dark:text-cyan-300">
+                        Owner: {owner?.name || shop.ownerName}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -451,7 +456,7 @@ function ServiceAdWindowFrame({
                   className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-cyan-700 px-3 py-2.5 text-xs font-bold text-white shadow-md shadow-cyan-900/20 transition-all hover:bg-cyan-800 active:scale-95 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400"
                 >
                   <Calendar className="h-3.5 w-3.5" />
-                  <span>Book with Discount</span>
+                  <span>{user?.role === "admin" ? "Inspect Service" : user?.role === "owner" ? "View Service" : "Book with Discount"}</span>
                 </Link>
 
                 <Link
@@ -462,7 +467,8 @@ function ServiceAdWindowFrame({
                   <span>Details</span>
                 </Link>
 
-                {shop.owner && (!user || user.role === "customer") && (
+                {(owner._id || shop.owner) &&
+                  String(owner._id || shop.owner) !== String(user?.id || user?._id || "") && (
                   <button
                     type="button"
                     onClick={() => {

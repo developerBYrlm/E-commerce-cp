@@ -13,10 +13,20 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+html,
 body {
   margin: 0;
   min-width: 320px;
+  overflow-x: clip;
   transition: background-color 0.25s ease, color 0.25s ease;
+}
+@media (max-width: 639px) {
+  .input,
+  .select,
+  .textarea {
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 button, input, select, textarea { font: inherit; }
 ::selection { background: #d2f36b; color: #244d3d; }

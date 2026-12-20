@@ -8,6 +8,12 @@ import mongoose from "mongoose";
 import { sendAccountEmail } from "../utils/email.js";
 import { ensureGeoPointOrFallback, isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
 import Category from "../models/Category.js";
+import {
+  applySubscriptionTransition,
+  assertEmailAndPhoneUnique,
+  normalizePhone,
+  summarizeSubscriptionHistory,
+} from "../utils/accountHelpers.js";
 
 export const updateProfile = asyncHandler(async (req, res) => {
   const allowed = ["name", "avatar", "phone", "district", "subDistrict", "area", "address", "extendedAddress"];
@@ -44,9 +50,23 @@ export const updateProfile = asyncHandler(async (req, res) => {
     if (count !== new Set(categories.map(String)).size) return res.status(400).json({ message: "Choose valid business categories" });
     req.user.shopCategories = [...new Set(categories)];
   }
+  if (req.body.phone !== undefined) {
+    const phoneConflict = await assertEmailAndPhoneUnique(User, {
+      phone: req.body.phone,
+      excludeUserId: req.user._id,
+    });
+    if (phoneConflict) return res.status(409).json({ message: phoneConflict.message });
+    req.user.phone = String(req.body.phone || "").trim();
+    req.user.phoneNormalized = normalizePhone(req.user.phone);
+  }
   if (req.body.email !== undefined && req.body.email.toLowerCase().trim() !== req.user.email) {
     const email = req.body.email.toLowerCase().trim();
-    if (await User.exists({ email, _id: { $ne: req.user._id } })) return res.status(409).json({ message: "An account with that email already exists" });
+    if (await User.exists({ email, _id: { $ne: req.user._id } })) {
+      return res.status(409).json({
+        message: "Email already exists. Please use a different email address.",
+        field: "email",
+      });
+    }
     req.user.email = email;
     req.user.isVerified = false;
     const rawToken = crypto.randomBytes(32).toString("hex");
@@ -88,10 +108,17 @@ export const updateProfile = asyncHandler(async (req, res) => {
       }
     );
   }
+  const isOwnerAccount = req.user.role === "owner";
   res.json({ user: {
-    id: req.user.id, _id: req.user.id, name: req.user.name, email: req.user.email, role: req.user.role,
-    avatar: req.user.avatar, isVerified: req.user.isVerified,
-    subscriptionPlan: req.user.subscriptionPlan || "starter",
+    id: req.user.id, _id: req.user.id, uid: req.user.uid || "", name: req.user.name, email: req.user.email, role: req.user.role, status: req.user.status || "active",
+    avatar: req.user.avatar,
+    isVerified: isOwnerAccount ? Boolean(req.user.isVerified) : false,
+    ...(isOwnerAccount ? {
+      subscriptionPlan: req.user.subscriptionPlan || "starter",
+      planStartedAt: req.user.planStartedAt || null,
+      planExpiresAt: req.user.planExpiresAt || null,
+      ...summarizeSubscriptionHistory(req.user),
+    } : {}),
     following: req.user.following || [], followingServices: req.user.followingServices || [], wishlist: req.user.wishlist || [],
     phone: req.user.phone || "", district: req.user.district || "", subDistrict: req.user.subDistrict || "",
     area: req.user.area || "", address: req.user.address || "", extendedAddress: req.user.extendedAddress || "",
@@ -102,8 +129,9 @@ export const updateProfile = asyncHandler(async (req, res) => {
 
 export const updatePassword = asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
-  if (typeof newPassword !== "string" || newPassword.length < 10 || newPassword.length > 128) {
-    return res.status(400).json({ message: "New password must be between 10 and 128 characters" });
+  const minLen = req.user?.role === "admin" ? 6 : 10;
+  if (typeof newPassword !== "string" || newPassword.length < minLen || newPassword.length > 128) {
+    return res.status(400).json({ message: `New password must be between ${minLen} and 128 characters` });
   }
   const user = await User.findById(req.user.id).select("+password");
   if (!user?.password || typeof currentPassword !== "string" || !(await user.comparePassword(currentPassword))) {
@@ -178,22 +206,33 @@ export const getFollowing = asyncHandler(async (req, res) => {
     .populate({
       path: "following",
       match: { status: "active" },
-      select: "name slug logo coverImage description followers rating reviewCount shopType district subDistrict area address",
+      select: "name slug logo coverImage description followers rating reviewCount shopType district subDistrict area address owner",
+      populate: { path: "owner", select: "status" },
     })
     .populate({
       path: "followingServices",
       match: { status: "active" },
-      select: "name price isNegotiable images description followers rating reviewCount shop",
-      populate: { path: "shop", select: "name slug logo" },
+      select: "name price isNegotiable images description followers rating reviewCount shop owner",
+      populate: [
+        { path: "shop", select: "name slug logo status" },
+        { path: "owner", select: "status" },
+      ],
     });
+  const activeShops = (user?.following || []).filter((s) => s && (!s.owner || s.owner.status === "active"));
+  const activeServices = (user?.followingServices || []).filter(
+    (sv) => sv && (!sv.shop || sv.shop.status === "active") && (!sv.owner || sv.owner.status === "active")
+  );
   res.json({
-    shops: user?.following || [],
-    services: user?.followingServices || [],
-    totalCount: (user?.following?.length || 0) + (user?.followingServices?.length || 0),
+    shops: activeShops,
+    services: activeServices,
+    totalCount: activeShops.length + activeServices.length,
   });
 });
 
 export const toggleWishlist = asyncHandler(async (req, res) => {
+  if (["admin", "owner"].includes(req.user.role)) {
+    return res.status(403).json({ message: "Only customer accounts can save items to wishlist" });
+  }
   const productId = req.params.productId;
   const inList = req.user.wishlist.some((id) => id.equals(productId));
   if (!inList && !await Product.exists({ _id: productId, status: "active" })) return res.status(404).json({ message: "Product not found" });
@@ -204,23 +243,39 @@ export const toggleWishlist = asyncHandler(async (req, res) => {
 });
 
 export const getWishlist = asyncHandler(async (req, res) => {
+  if (["admin", "owner"].includes(req.user.role)) {
+    return res.json({ items: [] });
+  }
   const user = await User.findById(req.user.id).select("wishlist").populate({
     path: "wishlist",
     match: { status: "active" },
-    select: "name price discount images stock shop",
-    populate: { path: "shop", select: "name slug" },
+    select: "name price discount images stock shop owner",
+    populate: [
+      { path: "shop", select: "name slug status" },
+      { path: "owner", select: "status" },
+    ],
   });
-  res.json({ items: user.wishlist });
+  const items = (user?.wishlist || []).filter(
+    (p) => p && (!p.shop || p.shop.status === "active") && (!p.owner || p.owner.status === "active")
+  );
+  res.json({ items });
 });
 
 export const getDiscoveryHistory = asyncHandler(async (req, res) => {
   const user = await User.findById(req.user.id).select("searchHistory recentlyViewed").populate({
     path: "recentlyViewed",
     match: { status: "active" },
-    select: "name price discountPrice images shop category",
-    populate: [{ path: "shop", select: "name slug area subDistrict district" }, { path: "category", select: "name" }],
+    select: "name price discountPrice images shop category owner",
+    populate: [
+      { path: "shop", select: "name slug area subDistrict district status" },
+      { path: "category", select: "name" },
+      { path: "owner", select: "status" },
+    ],
   });
-  res.json({ searchHistory: user.searchHistory, recentlyViewed: user.recentlyViewed });
+  const recentlyViewed = (user?.recentlyViewed || []).filter(
+    (p) => p && (!p.shop || p.shop.status === "active") && (!p.owner || p.owner.status === "active")
+  );
+  res.json({ searchHistory: user.searchHistory, recentlyViewed });
 });
 
 export const adminUsers = asyncHandler(async (req, res) => {
@@ -236,29 +291,59 @@ export const updateUserStatus = asyncHandler(async (req, res) => {
 });
 
 export const updateSubscription = asyncHandler(async (req, res) => {
-  const { plan } = req.body;
+  if (req.user.role !== "owner") {
+    return res.status(403).json({ message: "Only shop owner accounts can use subscription plans" });
+  }
+  const {
+    plan,
+    billingCycle = "monthly",
+    amount,
+    paymentMethod = "bkash",
+    paymentNumber = "",
+    transactionId = "",
+  } = req.body;
   if (!["starter", "growth", "elite"].includes(plan)) {
     return res.status(400).json({ message: "Invalid subscription plan. Choose starter, growth, or elite" });
   }
 
   const isPaid = plan === "growth" || plan === "elite";
-  req.user.subscriptionPlan = plan;
-  req.user.isVerified = isPaid;
+  const cleanedPhone = normalizePhone(paymentNumber) || String(paymentNumber || "").trim();
+  if (isPaid && paymentNumber && cleanedPhone.length < 7) {
+    return res.status(400).json({ message: "Provide a valid payment mobile or account number" });
+  }
+
+  const paymentRecord = applySubscriptionTransition(req.user, {
+    plan,
+    billingCycle: billingCycle === "yearly" ? "yearly" : "monthly",
+    amount,
+    paymentMethod,
+    paymentNumber: cleanedPhone || req.user.phone || "",
+    transactionId,
+    paidAt: new Date(),
+    assignedByAdmin: false,
+  });
   await req.user.save();
 
   // Keep all shops owned by this user in sync
   await Shop.updateMany({ owner: req.user._id }, { $set: { verified: isPaid } });
 
+  const subSummary = summarizeSubscriptionHistory(req.user);
+
   res.json({
     message: `Plan successfully updated to ${plan}`,
+    paymentRecord,
     user: {
       id: req.user.id,
       _id: req.user.id,
+      uid: req.user.uid || "",
       name: req.user.name,
       email: req.user.email,
       role: req.user.role,
       isVerified: req.user.isVerified,
       subscriptionPlan: req.user.subscriptionPlan,
+      planStartedAt: req.user.planStartedAt,
+      planExpiresAt: req.user.planExpiresAt,
+      ...subSummary,
     },
   });
 });

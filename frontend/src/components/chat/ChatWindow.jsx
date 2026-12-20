@@ -109,15 +109,15 @@ export default function ChatWindow({
     .find((m) => String(m.sender) === String(currentUserId));
 
   return (
-      <section className="flex h-full w-full flex-col bg-[#f8f9f7] dark:bg-[#0c1310]">
+      <section className="flex h-full w-full min-w-0 flex-col bg-[#f8f9f7] dark:bg-[#0c1310]">
         {/* Top Header */}
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/[0.08] bg-white dark:bg-[#111915] px-5 py-3.5 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex min-w-0 items-center justify-between gap-1.5 border-b border-slate-100 dark:border-white/[0.08] bg-white dark:bg-[#111915] px-2.5 py-2.5 sm:gap-3 sm:px-5 sm:py-3.5 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
               {/* Back button on mobile */}
               <button
                 type="button"
                 onClick={onBack}
-                className="md:hidden flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 dark:bg-[#16221c] text-slate-700 dark:text-slate-200 border border-transparent dark:border-white/[0.06]"
+                className="md:hidden flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-[#16221c] text-slate-700 dark:text-slate-200 border border-transparent dark:border-white/[0.06]"
                 title="Back to conversations"
               >
                 <ArrowLeft size={16} />
@@ -129,10 +129,10 @@ export default function ChatWindow({
                   <img
                     src={avatarUrl}
                     alt={participant?.name || "Participant"}
-                    className="h-10 w-10 rounded-full object-cover shadow-xs ring-1 ring-black/5"
+                    className="h-8 w-8 sm:h-10 sm:w-10 rounded-full object-cover shadow-xs ring-1 ring-black/5"
                   />
                 ) : (
-                    <div className="grid h-10 w-10 place-items-center rounded-full bg-emerald-100 dark:bg-emerald-800/80 text-emerald-800 dark:text-emerald-100 font-bold text-sm shadow-xs">
+                    <div className="grid h-8 w-8 sm:h-10 sm:w-10 place-items-center rounded-full bg-emerald-100 dark:bg-emerald-800/80 text-emerald-800 dark:text-emerald-100 font-bold text-xs sm:text-sm shadow-xs">
                       {participant?.name?.slice(0, 1)?.toUpperCase() || "U"}
                     </div>
             )}
@@ -178,33 +178,33 @@ export default function ChatWindow({
               </div>
 
               {/* Top Header Actions */}
-              <div className="flex items-center gap-1 text-slate-400">
+              <div className="flex shrink-0 items-center gap-0.5 sm:gap-1 text-slate-400">
                 <button
                   type="button"
                   onClick={() => onTogglePin?.(conversation?._id)}
-                  className={`p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#16221c] transition ${isPinned ? "text-amber-500" : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  className={`p-1.5 sm:p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#16221c] transition ${isPinned ? "text-amber-500" : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                     }`}
                   title={isPinned ? "Unpin chat" : "Pin chat"}
                 >
-                  <Pin size={16} className={isPinned ? "fill-amber-500" : ""} />
+                  <Pin size={15} className={isPinned ? "fill-amber-500" : ""} />
                 </button>
                 <button
                   type="button"
                   onClick={() => onToggleMute?.(conversation?._id)}
-                  className={`p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#16221c] transition ${isMuted ? "text-red-500" : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  className={`p-1.5 sm:p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#16221c] transition ${isMuted ? "text-red-500" : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                     }`}
                   title={isMuted ? "Unmute alerts" : "Mute alerts"}
                 >
-                  <VolumeX size={16} />
+                  <VolumeX size={15} />
                 </button>
                 <button
                   type="button"
                   onClick={() => onToggleArchive?.(conversation?._id)}
-                  className={`p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#16221c] transition ${isArchived ? "text-emerald-600" : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                  className={`p-1.5 sm:p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#16221c] transition ${isArchived ? "text-emerald-600" : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                     }`}
                   title={isArchived ? "Unarchive chat" : "Archive chat"}
                 >
-                  <Archive size={16} />
+                  <Archive size={15} />
                 </button>
               </div>
             </div>
@@ -212,7 +212,7 @@ export default function ChatWindow({
             {/* Message Stream Container */}
             <div
               ref={messageContainerRef}
-              className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 overscroll-contain"
+              className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-3 sm:space-y-4 overscroll-contain"
             >
               {isLoading ? (
                 <div className="space-y-4">
@@ -262,7 +262,7 @@ export default function ChatWindow({
                               className={`flex ${isMine ? "justify-end" : "justify-start"}`}
                             >
                               <div
-                                className={`relative max-w-[82%] sm:max-w-[70%] px-4 py-2.5 transition ${isMine
+                                className={`relative max-w-[88%] sm:max-w-[70%] px-3.5 py-2 sm:px-4 sm:py-2.5 transition ${isMine
                                     ? "bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-2xl rounded-br-xs shadow-sm"
                                     : "bg-white dark:bg-[#16221c] text-slate-800 dark:text-slate-100 rounded-2xl rounded-bl-xs border border-slate-200/80 dark:border-white/[0.08] shadow-xs"
                                   }`}

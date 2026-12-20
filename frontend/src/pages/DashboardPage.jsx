@@ -4,6 +4,7 @@ import {
   Activity,
   ArrowUpRight,
   BadgeCheck,
+  Ban,
   CalendarDays,
   Camera,
   CheckCircle2,
@@ -14,8 +15,10 @@ import {
   CreditCard,
   Eye,
   Flag,
+  Headphones,
   Heart,
   Image as ImageIcon,
+  Layers,
   Mail,
   MapPin,
   MessageSquare,
@@ -53,6 +56,7 @@ import {
   LocateFixed,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { AnimatePresence, motion } from "framer-motion";
 import { useQueryClient } from "@tanstack/react-query";
 import { io } from "socket.io-client";
 import { useAuth } from "../contexts/AuthContext";
@@ -60,8 +64,15 @@ import { useCollection } from "../hooks/useApi";
 import { Loader } from "../components/Loader";
 import { VerifiedBadge, isVerified } from "../utils/verification";
 import api from "../api/client";
-import AdminManagement from "../components/AdminManagement";
 import CategoryManagement from "../components/CategoryManagement";
+import AdminUsersSection from "../components/admin/AdminUsersSection";
+import AdminModerationSection from "../components/admin/AdminModerationSection";
+import AdminTeamSection from "../components/admin/AdminTeamSection";
+import AdminSupportInbox from "../components/admin/AdminSupportInbox";
+import AdminDeliveryPartnersSection from "../components/admin/AdminDeliveryPartnersSection";
+import DeliveryPartnersPanel from "../components/DeliveryPartnersPanel";
+import DashboardAnalyticsSection from "../components/DashboardAnalyticsSection";
+import { useSupportChat } from "../components/support/SupportChatContext";
 import { formatCurrency } from "../utils/currency";
 import { getImageUrl } from "../utils/imageUrl";
 import { printOrderInvoice, printBookingVoucher } from "../utils/printDocument";
@@ -133,9 +144,9 @@ export default function DashboardPage({ initialTab = "overview" }) {
   const shops = useCollection("/shops", { mine: true, limit: 50 });
   const products = useCollection("/products", { mine: true, limit: 100 });
   const services = useCollection("/services", { mine: true, limit: 100 });
-  const orders = useCollection("/orders", { limit: 100 });
-  const bookings = useCollection("/bookings", { limit: 100 });
-  const stats = useCollection("/admin/stats");
+  const orders = useCollection("/orders", { limit: admin ? 300 : 100 });
+  const bookings = useCollection("/bookings", { limit: admin ? 300 : 100 });
+  const stats = useCollection("/admin/stats", {}, { enabled: admin });
   const inboxQuery = useCollection("/chat/inbox");
 
   const unreadMessagesCount = inboxQuery.data?.counts?.unread || 0;
@@ -158,25 +169,52 @@ export default function DashboardPage({ initialTab = "overview" }) {
     return shopFollowers + serviceFollowers;
   }, [allShops, allServices]);
 
-  // Live real-time socket listener for follower count updates
+  // Live real-time socket listener for follower count updates & live order/booking sync
   useEffect(() => {
-    if (!user || user.role !== "owner") return;
+    if (!user) return undefined;
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, { withCredentials: true });
 
-    socket.on("shop:followerUpdate", (data) => {
-      queryClient.invalidateQueries({ queryKey: ["/shops"] });
-      if (data?.action === "follow") {
-        toast.success("🎉 Someone just followed your shop!", { id: "live-follower-alert", duration: 3500 });
+    socket.on("notification:new", (notification) => {
+      if (notification?.type === "order") {
+        queryClient.invalidateQueries({ queryKey: ["/orders"] });
+        queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
+      } else if (notification?.type === "booking") {
+        queryClient.invalidateQueries({ queryKey: ["/bookings"] });
+        queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
       }
+      queryClient.invalidateQueries({ queryKey: ["/notifications"] });
     });
 
-    socket.on("service:followerUpdate", (data) => {
-      queryClient.invalidateQueries({ queryKey: ["/services"] });
-      queryClient.invalidateQueries({ queryKey: ["/shops"] });
-      if (data?.action === "follow") {
-        toast.success("🎉 Someone just followed your service!", { id: "live-follower-alert", duration: 3500 });
-      }
+    socket.on("delivery-partners:updated", () => {
+      queryClient.invalidateQueries({ queryKey: ["/delivery-partners"] });
+      queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
     });
+
+    if (user.role === "owner") {
+      socket.on("shop:followerUpdate", (data) => {
+        queryClient.invalidateQueries({ queryKey: ["/shops"] });
+        if (data?.action === "follow") {
+          toast.success("🎉 Someone just followed your shop!", { id: "live-follower-alert", duration: 3500 });
+        }
+      });
+
+      socket.on("service:followerUpdate", (data) => {
+        queryClient.invalidateQueries({ queryKey: ["/services"] });
+        queryClient.invalidateQueries({ queryKey: ["/shops"] });
+        if (data?.action === "follow") {
+          toast.success("🎉 Someone just followed your service!", { id: "live-follower-alert", duration: 3500 });
+        }
+      });
+    }
+
+    if (user.role === "admin") {
+      socket.on("support:message", () => {
+        queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
+      });
+      socket.on("support:deleted", () => {
+        queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
+      });
+    }
 
     return () => {
       socket.disconnect();
@@ -233,6 +271,27 @@ export default function DashboardPage({ initialTab = "overview" }) {
     return map;
   }, [bookings.data?.items]);
 
+  // Owner Moderation Ban Alerts (Shops, Products, Services banned by Admin -> 14d pending removal)
+  const ownerBannedAlerts = useMemo(() => {
+    if (user?.role !== "owner") return [];
+    const calcDaysLeft = (item) => {
+      const target = item.banPurgeAt || (item.bannedAt ? new Date(new Date(item.bannedAt).getTime() + 14 * 86400000) : null);
+      if (!target) return 14;
+      return Math.max(0, Math.ceil((new Date(target).getTime() - Date.now()) / 86400000));
+    };
+    const alerts = [];
+    for (const s of shops.data?.items || []) {
+      if (s.status === "banned") alerts.push({ kind: "Shop", id: s._id, name: s.name, note: s.moderationNote, daysLeft: calcDaysLeft(s), tab: "shop" });
+    }
+    for (const p of products.data?.items || []) {
+      if (p.status === "banned") alerts.push({ kind: "Product", id: p._id, name: p.name, note: p.moderationNote, daysLeft: calcDaysLeft(p), tab: "products" });
+    }
+    for (const sv of services.data?.items || []) {
+      if (sv.status === "banned") alerts.push({ kind: "Service", id: sv._id, name: sv.name, note: sv.moderationNote, daysLeft: calcDaysLeft(sv), tab: "services" });
+    }
+    return alerts;
+  }, [user?.role, shops.data?.items, products.data?.items, services.data?.items]);
+
   async function updateActivity(path, item, status) {
     try {
       await api.patch(`${path}/${item._id}`, { status });
@@ -281,11 +340,19 @@ export default function DashboardPage({ initialTab = "overview" }) {
     : admin
       ? [
         ["overview", "Overview", Activity],
+        ["inbox", "Inbox", Mail],
+        ["owners", "Shop Owners", Store],
+        ["customers", "Customers", Users],
+        ["approvals", "Approvals", ShieldCheck],
+        ["drift", "Drift List (14d)", Trash2],
+        ["support-inbox", "Support Desk", Headphones],
+        ["admins", "Admins", Lock],
         ["orders", "Orders", ShoppingBag],
-        ["shops", "Shops", Store],
-        ["users", "Users", Users],
-        ["categories", "Categories", Settings2],
+        ["bookings", "Bookings", CalendarDays],
+        ["delivery-partners", "Delivery Sites", Truck],
+        ["categories", "Categories", Layers],
         ["reports", "Reports", Flag],
+        ["profile", "Settings", Settings2],
       ]
       : [
         ["overview", "Overview", Activity],
@@ -295,6 +362,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
         ["services", "Services", Wrench],
         ["orders", "Orders", ShoppingBag],
         ["bookings", "Bookings", CalendarDays],
+        ["delivery", "Delivery", Truck],
         ["customers", "Customers", Users],
         ["reviews", "Reviews", Star],
         ["profile", "Profile & settings", Settings2],
@@ -313,32 +381,46 @@ export default function DashboardPage({ initialTab = "overview" }) {
   }
 
   return (
-    <div className="mx-auto grid max-w-7xl gap-8 px-5 py-10 lg:grid-cols-[240px_1fr] lg:px-8">
-      <aside className="h-fit rounded-3xl bg-white p-5 shadow-sm">
-        <div className="flex items-center gap-3 border-b border-slate-100 pb-5">
-          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-lime text-forest font-bold">
-            {user.name?.slice(0, 1).toUpperCase()}
+    <div className="mx-auto grid max-w-7xl grid-cols-[54px_minmax(0,1fr)] gap-2 px-2 py-3 sm:grid-cols-[62px_minmax(0,1fr)] sm:gap-4 sm:px-4 sm:py-5 md:grid-cols-[190px_minmax(0,1fr)] md:gap-6 md:px-6 lg:grid-cols-[256px_minmax(0,1fr)] lg:gap-8 lg:px-8 lg:py-10">
+      <aside className="sticky top-[74px] sm:top-[84px] lg:top-24 z-20 h-fit max-h-[calc(100vh-5.25rem)] sm:max-h-[calc(100vh-6rem)] lg:max-h-[calc(100vh-6.75rem)] overflow-y-auto self-start rounded-2xl bg-white p-1.5 shadow-sm sm:p-2 md:rounded-3xl md:p-3.5 lg:p-4 dark:bg-slate-900">
+        <div className="flex flex-col items-center gap-2 border-b border-slate-100 pb-3 md:flex-row md:items-center md:gap-2.5 md:pb-4 lg:gap-3 lg:pb-5 dark:border-slate-800">
+          <span
+            title={`${user.name} (${user.role} account)`}
+            className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-forest via-emerald-700 to-lime text-xs font-black text-white shadow-sm md:h-10 md:w-10 md:rounded-2xl lg:h-12 lg:w-12 lg:text-sm"
+          >
+            {user.avatar ? (
+              <img src={getImageUrl(user.avatar)} alt={user.name} className="h-full w-full object-cover" />
+            ) : (
+              <span>{user.name?.slice(0, 1).toUpperCase() || "U"}</span>
+            )}
           </span>
-          <div className="min-w-0">
-            <p className="truncate font-bold text-forest">{user.name}</p>
-            <div className="flex items-center gap-1.5">
-              <p className="text-xs capitalize text-slate-500">{user.role} account</p>
+          <div className="hidden min-w-0 flex-1 md:block">
+            <p className="truncate text-sm font-extrabold text-forest dark:text-white lg:text-base">{user.name}</p>
+            <div className="flex flex-wrap items-center gap-1">
+              <p className="text-[11px] capitalize text-slate-500 dark:text-slate-400 lg:text-xs">{user.role} account</p>
               {isProActive && (
                 <span className="inline-flex items-center gap-0.5 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 px-1.5 py-0.2 text-[9px] font-black uppercase text-white shadow-xs">
                   <Crown size={9} /> PRO
                 </span>
               )}
             </div>
+            {user.uid && (
+              <p className="mt-1 inline-block rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                UID: {user.uid}
+              </p>
+            )}
           </div>
         </div>
-        <nav className="mt-4 space-y-1">
+        <nav className="mt-3 space-y-1 md:mt-4">
           {tabs
             .filter(([id]) => id !== "pro")
             .map(([id, label, Icon]) => {
               let badge = null;
+              let compactCount = 0;
               if (id === "inbox" && unreadMessagesCount > 0) {
+                compactCount = unreadMessagesCount;
                 badge = (
-                  <span className="ml-auto flex items-center gap-1.5 shrink-0">
+                  <span className="ml-auto hidden items-center gap-1.5 shrink-0 md:flex">
                     <span className="h-2 w-2 rounded-full bg-rose-500 animate-ping" />
                     <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-extrabold text-white shadow-xs">
                       {unreadMessagesCount > 99 ? "99+" : unreadMessagesCount}
@@ -346,8 +428,9 @@ export default function DashboardPage({ initialTab = "overview" }) {
                   </span>
                 );
               } else if (id === "orders" && incompleteOrdersCount > 0) {
+                compactCount = incompleteOrdersCount;
                 badge = (
-                  <span className="ml-auto flex items-center gap-1.5 shrink-0">
+                  <span className="ml-auto hidden items-center gap-1.5 shrink-0 md:flex">
                     <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
                     <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-extrabold text-white shadow-xs">
                       {incompleteOrdersCount}
@@ -355,11 +438,32 @@ export default function DashboardPage({ initialTab = "overview" }) {
                   </span>
                 );
               } else if (id === "bookings" && incompleteBookingsCount > 0) {
+                compactCount = incompleteBookingsCount;
                 badge = (
-                  <span className="ml-auto flex items-center gap-1.5 shrink-0">
+                  <span className="ml-auto hidden items-center gap-1.5 shrink-0 md:flex">
                     <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
                     <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-extrabold text-white shadow-xs">
                       {incompleteBookingsCount}
+                    </span>
+                  </span>
+                );
+              } else if (id === "approvals" && (stats.data?.pendingApprovals || 0) > 0) {
+                compactCount = stats.data.pendingApprovals;
+                badge = (
+                  <span className="ml-auto hidden items-center gap-1.5 shrink-0 md:flex">
+                    <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-600 px-1.5 text-[10px] font-extrabold text-white shadow-xs">
+                      {stats.data.pendingApprovals}
+                    </span>
+                  </span>
+                );
+              } else if (id === "support-inbox" && (stats.data?.pendingSupportThreads ?? stats.data?.openSupportThreads ?? 0) > 0) {
+                compactCount = stats.data?.pendingSupportThreads ?? stats.data?.openSupportThreads ?? 0;
+                badge = (
+                  <span className="ml-auto hidden items-center gap-1.5 shrink-0 md:flex">
+                    <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-extrabold text-white shadow-xs">
+                      {compactCount}
                     </span>
                   </span>
                 );
@@ -368,16 +472,27 @@ export default function DashboardPage({ initialTab = "overview" }) {
               return (
                 <button
                   key={id}
+                  type="button"
+                  title={label}
+                  aria-label={label}
                   onClick={() => {
                     setTab(id);
                     setTargetShopFilter("");
                   }}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${tab === id ? "bg-forest text-white" : "text-slate-500 hover:bg-cream hover:text-forest"
-                    }`}
+                  className={`relative flex h-10 w-full items-center justify-center rounded-xl px-0 font-semibold transition md:h-auto md:justify-start md:gap-2.5 md:px-2.5 md:py-2.5 md:text-left md:text-[13px] lg:gap-3 lg:px-3 lg:py-3 lg:text-sm ${
+                    tab === id
+                      ? "bg-forest text-white shadow-xs"
+                      : "text-slate-500 hover:bg-cream hover:text-forest dark:hover:bg-slate-800"
+                  }`}
                 >
                   <Icon size={17} className="shrink-0" />
-                  <span className="truncate flex-1">{label}</span>
+                  <span className="hidden flex-1 truncate md:inline">{label}</span>
                   {badge}
+                  {compactCount > 0 && (
+                    <span className="absolute right-1 top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-600 px-0.5 text-[8px] font-extrabold text-white ring-2 ring-white md:hidden dark:ring-slate-900">
+                      {compactCount > 9 ? "9+" : compactCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -386,18 +501,20 @@ export default function DashboardPage({ initialTab = "overview" }) {
             <div className="pt-2">
               <button
                 type="button"
+                title="Pro Mode — Ads & Subscription"
+                aria-label="Pro Mode"
                 onClick={() => {
                   setTab("pro");
                   setTargetShopFilter("");
                 }}
-                className={`group relative flex w-full items-center gap-3 overflow-hidden rounded-2xl p-[1.5px] transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] animate-pro-glow ${tab === "pro"
+                className={`group relative flex w-full items-center overflow-hidden rounded-xl p-[1.5px] transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] animate-pro-glow md:rounded-2xl ${tab === "pro"
                   ? "ring-2 ring-emerald-500 ring-offset-2 ring-offset-white dark:ring-offset-slate-900 shadow-md shadow-emerald-500/25"
                   : ""
                   }`}
               >
                 {/* Modern green gradient border */}
                 <span
-                  className={`absolute inset-0 rounded-2xl transition-opacity ${tab === "pro"
+                  className={`absolute inset-0 rounded-xl transition-opacity md:rounded-2xl ${tab === "pro"
                       ? "bg-gradient-to-r from-forest via-emerald-600 to-teal-600 opacity-100"
                       : "bg-gradient-to-r from-emerald-500/50 via-teal-500/40 to-forest/50 opacity-80 group-hover:opacity-100"
                     }`}
@@ -405,7 +522,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
 
                 {/* Inner button surface */}
                 <div
-                  className={`relative flex w-full items-center justify-between gap-2.5 rounded-[14px] px-3.5 py-2.5 font-bold transition-all ${tab === "pro"
+                  className={`relative flex w-full items-center justify-center rounded-[10px] p-2 font-bold transition-all md:justify-between md:gap-1.5 md:rounded-[14px] md:px-2.5 md:py-2 lg:px-2.5 lg:py-2.5 ${tab === "pro"
                       ? "bg-gradient-to-r from-forest via-emerald-700 to-teal-800 text-white shadow-inner"
                       : "bg-white text-forest hover:bg-emerald-50/50 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-slate-800"
                     }`}
@@ -413,25 +530,25 @@ export default function DashboardPage({ initialTab = "overview" }) {
                   {/* Subtle soft shimmer sweep */}
                   <span className="pointer-events-none absolute -inset-full bg-gradient-to-r from-transparent via-emerald-400/15 to-transparent -skew-x-12 animate-shimmer-sweep" />
 
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center justify-center md:justify-start md:gap-2 min-w-0 flex-1">
                     <span
-                      className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl transition-transform group-hover:scale-105 ${tab === "pro"
+                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-transform group-hover:scale-105 md:h-7 md:w-7 md:rounded-xl lg:h-8 lg:w-8 ${tab === "pro"
                           ? "bg-white/20 text-white shadow-xs"
                           : "bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300"
                         }`}
                     >
-                      <Crown size={16} />
+                      <Crown size={15} />
                     </span>
-                    <div className="text-left leading-tight truncate">
-                      <div className="flex items-center gap-1.5">
+                    <div className="hidden min-w-0 flex-1 text-left leading-tight md:block">
+                      <div className="flex flex-nowrap items-center gap-1.5">
                         <span
-                          className={`text-sm font-black tracking-tight ${tab === "pro" ? "text-white" : "text-forest dark:text-white"
+                          className={`whitespace-nowrap text-xs font-black tracking-tight lg:text-[13px] ${tab === "pro" ? "text-white" : "text-forest dark:text-white"
                             }`}
                         >
                           Pro Mode
                         </span>
                         <span
-                          className={`inline-flex items-center rounded-full px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider ${tab === "pro"
+                          className={`hidden shrink-0 whitespace-nowrap items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-black uppercase leading-none tracking-wide lg:inline-flex ${tab === "pro"
                               ? "bg-white/20 text-white"
                               : "bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/25 dark:text-emerald-300"
                             }`}
@@ -440,7 +557,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
                         </span>
                       </div>
                       <p
-                        className={`text-[10px] font-medium truncate ${tab === "pro" ? "text-emerald-100" : "text-slate-500 dark:text-slate-400"
+                        className={`mt-0.5 hidden truncate text-[10px] font-medium lg:block ${tab === "pro" ? "text-emerald-100" : "text-slate-500 dark:text-slate-400"
                           }`}
                       >
                         Ads & Subscription
@@ -450,7 +567,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
 
                   <Sparkles
                     size={14}
-                    className={`shrink-0 transition-transform group-hover:rotate-12 ${tab === "pro" ? "text-emerald-200" : "text-emerald-500"
+                    className={`hidden shrink-0 transition-transform group-hover:rotate-12 lg:block ${tab === "pro" ? "text-emerald-200" : "text-emerald-500"
                       }`}
                   />
                 </div>
@@ -462,29 +579,45 @@ export default function DashboardPage({ initialTab = "overview" }) {
 
       <section className="min-w-0">
         {tab !== "inbox" && (
-          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-700">
-                {admin ? "Platform management" : customer ? "Your LocalSphere" : "Your businesses, nearby"}
-              </p>
-              <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-forest flex items-center gap-2">
-                <span>{tab === "overview" ? `Hello, ${user.name?.split(" ")[0]}` : tabs.find(([id]) => id === tab)?.[1]}</span>
+          <div className="mb-3.5 flex flex-wrap items-end justify-between gap-2.5 sm:mb-5 md:mb-7 md:gap-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[10px] font-bold uppercase tracking-[.16em] text-emerald-700 sm:text-xs sm:tracking-[.18em]">
+                  {admin ? "Platform management" : customer ? "Your LocalSphere" : "Your businesses, nearby"}
+                </p>
+                {user.uid && (
+                  <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700 shadow-2xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    UID: {user.uid}
+                  </span>
+                )}
+              </div>
+              <h1 className="mt-1 flex flex-wrap items-center gap-2 text-xl font-extrabold tracking-tight text-forest sm:mt-2 sm:text-3xl">
+                <span className="truncate">{tab === "overview" ? `Hello, ${user.name?.split(" ")[0]}` : tabs.find(([id]) => id === tab)?.[1]}</span>
                 {tab === "overview" && isProActive && (
-                  <VerifiedBadge size={24} title="Verified Pro Owner" />
+                  <VerifiedBadge size={20} title="Verified Pro Owner" />
+                )}
+                {admin && tab === "overview" && (
+                  <span
+                    title="Platform Administrator"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/50 border-b-[2.5px] border-b-emerald-950 bg-gradient-to-b from-emerald-500 via-emerald-700 to-forest px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.14em] text-white shadow-[0_3px_10px_rgba(20,58,44,0.28),inset_0_1px_0_rgba(255,255,255,0.38)] select-none"
+                  >
+                    <ShieldCheck size={11} className="text-lime drop-shadow-[0_1px_1px_rgba(0,0,0,0.4)]" />
+                    <span>Admin</span>
+                  </span>
                 )}
               </h1>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {user.role === "owner" && (
                 <div
-                  className="inline-flex items-center gap-2 rounded-full border border-forest/15 bg-white px-3.5 py-1.5 shadow-xs transition hover:border-emerald-300 dark:border-forest/30 dark:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-forest/15 bg-white px-2.5 py-1 shadow-xs transition hover:border-emerald-300 sm:gap-2 sm:px-3.5 sm:py-1.5 dark:border-forest/30 dark:bg-slate-800"
                   title="Live auto-updated total followers count"
                 >
-                  <span className="grid h-6 w-6 place-items-center rounded-full bg-lime/40 text-forest dark:bg-emerald-500/20 dark:text-emerald-300">
-                    <Users size={13} />
+                  <span className="grid h-5 w-5 sm:h-6 sm:w-6 place-items-center rounded-full bg-lime/40 text-forest dark:bg-emerald-500/20 dark:text-emerald-300">
+                    <Users size={12} />
                   </span>
-                  <div className="flex items-baseline gap-1 text-xs">
-                    <span className="text-sm font-extrabold tracking-tight text-forest dark:text-white">
+                  <div className="flex items-baseline gap-1 text-[11px] sm:text-xs">
+                    <span className="text-xs sm:text-sm font-extrabold tracking-tight text-forest dark:text-white">
                       {totalFollowers}
                     </span>
                     <span className="font-semibold text-slate-500 dark:text-slate-400">
@@ -498,14 +631,49 @@ export default function DashboardPage({ initialTab = "overview" }) {
                 </div>
               )}
               {user.role === "owner" && tab !== "shop" && (
-                <button onClick={() => setTab("shop")} className="btn rounded-full border-0 bg-forest text-white">
-                  <Plus size={16} /> Add a new shop
+                <button onClick={() => setTab("shop")} className="btn btn-sm sm:btn-md rounded-full border-0 bg-forest text-white">
+                  <Plus size={15} /> Add a new shop
                 </button>
               )}
             </div>
           </div>
         )}
 
+        {user.role === "owner" && ownerBannedAlerts.length > 0 && (
+          <div className="mb-4 rounded-2xl border border-rose-300 bg-rose-50/90 p-3.5 sm:p-4 text-xs text-rose-950 shadow-2xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-extrabold text-rose-800 flex items-center gap-1.5 text-sm">
+                <Ban size={16} /> Moderation Alert: {ownerBannedAlerts.length} item(s) currently Banned by Admin
+              </p>
+              <span className="rounded-full bg-rose-200/80 px-2.5 py-0.5 text-[10px] font-extrabold text-rose-900">
+                Hidden from Marketplace &amp; Search · 14d Auto-Removal
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {ownerBannedAlerts.map((b) => (
+                <button
+                  key={`${b.kind}-${b.id}`}
+                  type="button"
+                  onClick={() => setTab(b.tab)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
+                >
+                  <span>{b.kind}: <strong>{b.name}</strong></span>
+                  <span className="rounded bg-rose-100 px-1.5 py-0.2 text-[10px]">{b.daysLeft}d left</span>
+                  {b.note && <span className="text-slate-500 font-normal truncate max-w-[160px]">({b.note})</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={tab}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+          >
         {tab === "overview" && (
           <Overview
             user={user}
@@ -578,15 +746,27 @@ export default function DashboardPage({ initialTab = "overview" }) {
         {tab === "bookings" && (
           <DataList title="Service bookings" query={bookings} type="bookings" user={user} onUpdate={updateActivity} />
         )}
-        {tab === "shops" && admin && <AdminManagement resource="shops" />}
-        {tab === "users" && admin && <AdminManagement resource="users" />}
+        {tab === "delivery" && user.role === "owner" && (
+          <DeliveryPartnersPanel user={user} shops={shops.data?.items || []} orders={orders.data?.items || []} />
+        )}
+        {tab === "delivery-partners" && admin && <AdminDeliveryPartnersSection />}
+        {tab === "owners" && admin && <AdminUsersSection mode="owners" />}
+        {tab === "customers" && admin && <AdminUsersSection mode="customers" />}
+        {tab === "drift" && admin && <AdminUsersSection mode="drift" />}
+        {tab === "approvals" && admin && <AdminModerationSection />}
+        {tab === "support-inbox" && admin && <AdminSupportInbox />}
+        {tab === "admins" && admin && <AdminTeamSection />}
+        {tab === "shops" && admin && <AdminUsersSection mode="owners" />}
+        {tab === "users" && admin && <AdminUsersSection mode="customers" />}
         {tab === "categories" && admin && <CategoryManagement />}
-        {tab === "wishlist" && <WishlistPanel toggleWishlist={toggleWishlist} />}
+        {tab === "wishlist" && customer && <WishlistPanel toggleWishlist={toggleWishlist} />}
         {tab === "find-me" && customer && <FindMePanel embedded />}
         {tab === "following" && customer && (
           <FollowingPanel followShop={followShop} followService={followService} />
         )}
-        {tab === "profile" && <ProfileSettings user={user} updateProfile={updateProfile} />}
+        {tab === "profile" && (
+          <ProfileSettings user={user} updateProfile={updateProfile} ownerBannedAlerts={ownerBannedAlerts} />
+        )}
         {tab === "pro" && (
           <ProModeSection
             user={user}
@@ -598,13 +778,15 @@ export default function DashboardPage({ initialTab = "overview" }) {
             refreshUser={refreshUser}
           />
         )}
-        {tab === "inbox" && <MessagesPage />}
+        {tab === "inbox" && <MessagesPage embedded />}
         {tab === "customers" && user.role === "owner" && (
           <CustomersPanel ordersQuery={orders} bookingsQuery={bookings} setTab={setTab} />
         )}
         {tab === "reviews" && (customer || user.role === "owner") && <ReviewsPanel user={user} />}
         {tab === "history" && customer && <DiscoveryHistory />}
         {tab === "reports" && admin && <ReportManagement />}
+          </motion.div>
+        </AnimatePresence>
       </section>
     </div>
   );
@@ -998,7 +1180,7 @@ function DeviceImagePicker({ label, currentImage, onFileSelect, onClear, require
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5 transition hover:border-slate-300">
+    <div className="rounded-xl sm:rounded-2xl border border-slate-200 bg-white p-2.5 sm:p-3.5 shadow-2xs space-y-2 sm:space-y-2.5 transition hover:border-slate-300 min-w-0">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-bold text-forest flex items-center gap-1.5 truncate">
           <Camera size={13} className="text-forest/70 shrink-0" />
@@ -1178,34 +1360,34 @@ function ShopManagement({ user, shops, products, services, productSalesMap, serv
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-        <div className="flex gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 pb-3 sm:gap-3">
+        <div className="flex flex-wrap gap-1.5 sm:gap-2">
           <button
             onClick={() => setFilterType("all")}
-            className={`btn btn-sm rounded-full ${filterType === "all" ? "bg-forest text-white" : "bg-white text-forest border-slate-200"}`}
+            className={`btn btn-xs sm:btn-sm rounded-full ${filterType === "all" ? "bg-forest text-white" : "bg-white text-forest border-slate-200"}`}
           >
             All Shops ({allShops.length})
           </button>
           <button
             onClick={() => setFilterType("product")}
-            className={`btn btn-sm rounded-full ${filterType === "product" ? "bg-emerald-700 text-white" : "bg-white text-emerald-800 border-slate-200"}`}
+            className={`btn btn-xs sm:btn-sm rounded-full ${filterType === "product" ? "bg-emerald-700 text-white" : "bg-white text-emerald-800 border-slate-200"}`}
           >
-            <ShoppingBag size={14} /> Product Selling ({productShops.length})
+            <ShoppingBag size={13} /> Product Selling ({productShops.length})
           </button>
           <button
             onClick={() => setFilterType("service")}
-            className={`btn btn-sm rounded-full ${filterType === "service" ? "bg-sky-700 text-white" : "bg-white text-sky-800 border-slate-200"}`}
+            className={`btn btn-xs sm:btn-sm rounded-full ${filterType === "service" ? "bg-sky-700 text-white" : "bg-white text-sky-800 border-slate-200"}`}
           >
-            <Wrench size={14} /> Service Providing ({serviceShops.length})
+            <Wrench size={13} /> Service Providing ({serviceShops.length})
           </button>
         </div>
       </div>
 
       {/* Shop Cards Grid */}
       {displayedShops.length > 0 ? (
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-4 sm:gap-5 sm:grid-cols-2">
           {displayedShops.map((shop) => {
             const isProductShop = shop.shopType !== "service";
             const shopProducts = (products?.data?.items || []).filter(
@@ -1224,7 +1406,7 @@ function ShopManagement({ user, shops, products, services, productSalesMap, serv
             return (
               <div
                 key={shop._id}
-                className={`overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm transition hover:shadow-md flex flex-col justify-between ${isExpanded ? "sm:col-span-2 ring-2 ring-forest/20 shadow-lg" : ""
+                className={`min-w-0 overflow-hidden rounded-2xl sm:rounded-3xl border border-slate-100 bg-white shadow-sm transition hover:shadow-md flex flex-col justify-between ${isExpanded ? "sm:col-span-2 ring-2 ring-forest/20 shadow-lg" : ""
                   }`}
               >
                 <div>
@@ -1234,7 +1416,7 @@ function ShopManagement({ user, shops, products, services, productSalesMap, serv
                       setEditingId("");
                       setViewingShopId(viewingShopId === shop._id ? "" : shop._id);
                     }}
-                    className="relative h-36 overflow-hidden bg-gradient-to-r from-emerald-100 via-lime/30 to-emerald-200 cursor-pointer group/banner"
+                    className="relative h-32 sm:h-36 overflow-hidden bg-gradient-to-r from-emerald-100 via-lime/30 to-emerald-200 cursor-pointer group/banner"
                     title="Click to view products/services in this shop"
                   >
                     {shop.coverImage && (
@@ -1244,29 +1426,28 @@ function ShopManagement({ user, shops, products, services, productSalesMap, serv
                         className="h-full w-full object-cover group-hover/banner:scale-105 transition duration-500"
                       />
                     )}
-                    <div className="absolute top-3 left-3 flex gap-1.5">
+                    <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5 sm:top-3 sm:left-3 sm:right-3">
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold backdrop-blur ${isProductShop ? "bg-emerald-700/90 text-white" : "bg-sky-700/90 text-white"
+                        className={`inline-flex max-w-[62%] truncate items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold backdrop-blur sm:max-w-none sm:px-2.5 sm:py-1 sm:text-[11px] ${isProductShop ? "bg-emerald-700/90 text-white" : "bg-sky-700/90 text-white"
                           }`}
                       >
-                        {isProductShop ? <ShoppingBag size={11} /> : <Wrench size={11} />}
-                        {isProductShop ? "Product Selling Shop" : "Service Providing Shop"}
+                        {isProductShop ? <ShoppingBag size={10} className="shrink-0" /> : <Wrench size={10} className="shrink-0" />}
+                        <span className="truncate">{isProductShop ? "Product Selling Shop" : "Service Providing Shop"}</span>
                       </span>
-                    </div>
 
-                    <div className="absolute top-3 right-3">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-white/90 text-forest text-[11px] font-bold px-2.5 py-1 shadow-xs backdrop-blur">
-                        <Eye size={12} className="text-forest" />
-                        Click to view
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/90 text-forest text-[10px] font-bold px-2 py-0.5 shadow-xs backdrop-blur sm:text-[11px] sm:px-2.5 sm:py-1">
+                        <Eye size={11} className="text-forest" />
+                        <span className="hidden xs:inline sm:inline">Click to view</span>
+                        <span className="xs:hidden sm:hidden">View</span>
                       </span>
                     </div>
 
                     {/* Logo */}
-                    <div className="absolute -bottom-3 right-4 h-14 w-14 overflow-hidden rounded-2xl border-2 border-white bg-white shadow-md flex items-center justify-center">
+                    <div className="absolute bottom-2 right-3 h-11 w-11 sm:-bottom-3 sm:right-4 sm:h-14 sm:w-14 overflow-hidden rounded-xl sm:rounded-2xl border-2 border-white bg-white shadow-md flex items-center justify-center">
                       {shop.logo ? (
                         <img src={getImageUrl(shop.logo)} alt="" className="h-full w-full object-cover" />
                       ) : (
-                        <span className="font-bold text-forest text-lg">{shop.name?.slice(0, 1)}</span>
+                        <span className="font-bold text-forest text-base sm:text-lg">{shop.name?.slice(0, 1)}</span>
                       )}
                     </div>
                   </div>
@@ -1277,35 +1458,50 @@ function ShopManagement({ user, shops, products, services, productSalesMap, serv
                       setEditingId("");
                       setViewingShopId(viewingShopId === shop._id ? "" : shop._id);
                     }}
-                    className="p-5 pt-4 cursor-pointer group/info"
+                    className="p-3.5 pt-3 sm:p-5 sm:pt-4 cursor-pointer group/info"
                     title="Click to view products/services in this shop"
                   >
-                    <div className="flex items-center gap-1.5">
-                      <h3 className="font-extrabold text-lg text-forest truncate group-hover/info:text-emerald-700 transition">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="font-extrabold text-base sm:text-lg text-forest truncate group-hover/info:text-emerald-700 transition">
                         {shop.name}
                       </h3>
                       {isProActive && <VerifiedBadge size={16} title="Verified Pro Shop" />}
+                      {shop.status === "pending" && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                          ⏳ Under Review
+                        </span>
+                      )}
+                      {shop.status === "banned" && (
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-800">
+                          🚫 Banned{shop.banPurgeAt ? ` (${Math.max(0, Math.ceil((new Date(shop.banPurgeAt) - Date.now()) / 86400000))}d left)` : ""}
+                        </span>
+                      )}
+                      {shop.status === "rejected" && (
+                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
+                          ❌ Rejected
+                        </span>
+                      )}
                     </div>
                     <p className="mt-1 text-xs text-slate-500 line-clamp-2">
                       {shop.description || "No shop description provided yet."}
                     </p>
-                    <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-600">
+                    <div className="mt-2.5 flex flex-wrap gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-slate-600">
                       <span className="flex items-center gap-1">
-                        <MapPin size={13} className="text-slate-400" />
+                        <MapPin size={12} className="shrink-0 text-slate-400" />
                         {[shop.area, shop.subDistrict, shop.district].filter(Boolean).join(", ") || "Location not set"}
                       </span>
                       {shop.phone && <span>· 📞 {shop.phone}</span>}
                     </div>
-                    <div className="mt-2.5 flex items-center justify-between text-xs">
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-forest flex items-center gap-1 bg-lime/30 text-forest px-2.5 py-1 rounded-full">
+                        <span className="font-bold flex items-center gap-1 bg-lime/30 text-forest px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full">
                           📦 {itemCount} {isProductShop ? "Products Listed" : "Services Offered"}
                         </span>
-                        <span className="font-bold text-sky-800 flex items-center gap-1 bg-sky-50 border border-sky-200 px-2.5 py-1 rounded-full">
+                        <span className="font-bold text-sky-800 flex items-center gap-1 bg-sky-50 border border-sky-200 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full">
                           <Users size={12} className="text-sky-700" /> {shop.followers?.length || 0} Followers
                         </span>
                       </div>
-                      <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+                      <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1 shrink-0">
                         <Eye size={13} /> {viewingShopId === shop._id ? "Showing items ▲" : "View showcase ▼"}
                       </span>
                     </div>
@@ -1313,7 +1509,7 @@ function ShopManagement({ user, shops, products, services, productSalesMap, serv
                 </div>
 
                 {/* Card Action Footer */}
-                <div className="border-t border-slate-100 bg-slate-50/50 p-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="border-t border-slate-100 bg-slate-50/50 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       onClick={() => {
@@ -1355,7 +1551,7 @@ function ShopManagement({ user, shops, products, services, productSalesMap, serv
 
                 {/* Edit Form */}
                 {editingId === shop._id && (
-                  <div className="p-4 sm:p-6 border-t border-slate-200 bg-slate-50/50">
+                  <div className="p-3 sm:p-6 border-t border-slate-200 bg-slate-50/50">
                     <ShopEditForm
                       shop={shop}
                       user={user}
@@ -1370,7 +1566,7 @@ function ShopManagement({ user, shops, products, services, productSalesMap, serv
 
                 {/* Showcase of Products / Services with Auto-sliding Images */}
                 {viewingShopId === shop._id && (
-                  <div className="p-5 sm:p-6 border-t border-slate-200 bg-slate-50/60 space-y-4">
+                  <div className="p-3 sm:p-6 border-t border-slate-200 bg-slate-50/60 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
                       <div className="flex items-center gap-2.5">
                         <span className="grid h-9 w-9 place-items-center rounded-xl bg-forest text-white shadow-xs">
@@ -1555,17 +1751,17 @@ function FixedOwnerLocationCard({ user, shop, onEditProfileLocation }) {
   };
 
   return (
-    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+    <div className="min-w-0 overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 sm:p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="grid h-7 w-7 place-items-center rounded-lg bg-forest text-lime">
+        <div className="flex min-w-0 items-start sm:items-center gap-2">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-forest text-lime">
             <Lock size={14} />
           </span>
-          <div>
-            <p className="text-xs font-extrabold text-forest">
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-forest leading-snug">
               Fixed Business Location (Synced with Owner Profile)
             </p>
-            <p className="text-[11px] text-slate-600">
+            <p className="text-[11px] text-slate-600 leading-snug">
               Your Shops, Services, and Products stay pinned to this fixed address. Update it in Profile Settings to move all listings together.
             </p>
           </div>
@@ -1574,16 +1770,17 @@ function FixedOwnerLocationCard({ user, shop, onEditProfileLocation }) {
           <button
             type="button"
             onClick={onEditProfileLocation}
-            className="btn btn-xs rounded-full border border-forest/20 bg-white text-forest hover:bg-forest hover:text-white"
+            className="btn btn-xs max-w-full rounded-full border border-forest/20 bg-white text-forest hover:bg-forest hover:text-white"
           >
-            <Settings2 size={12} /> Edit Location in Profile →
+            <Settings2 size={12} className="shrink-0" />
+            <span className="truncate">Edit Location in Profile →</span>
           </button>
         )}
       </div>
 
-      <p className="flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-forest border border-emerald-100">
-        <MapPin size={14} className="shrink-0 text-emerald-700" />
-        <span>{fullAddr || "Location not set"}</span>
+      <p className="flex items-start gap-1.5 rounded-xl bg-white px-2.5 py-2 sm:px-3 text-xs font-semibold text-forest border border-emerald-100 break-words min-w-0">
+        <MapPin size={14} className="mt-0.5 shrink-0 text-emerald-700" />
+        <span className="min-w-0 break-words">{fullAddr || "Location not set"}</span>
       </p>
 
       <MapView
@@ -1648,7 +1845,7 @@ function ShopCreateForm({ user, onEditProfileLocation, onShopCreated }) {
       setLogoFile(null);
       setCoverFile(null);
       await queryClient.invalidateQueries({ queryKey: ["/shops"] });
-      toast.success(shopType === "product" ? "Product Selling Shop created!" : "Service Providing Shop created!");
+      toast.success(shopType === "product" ? "Product Shop submitted for Admin review!" : "Service Shop submitted for Admin review!");
       onShopCreated?.();
     } catch (error) {
       toast.error(error.message);
@@ -1658,22 +1855,22 @@ function ShopCreateForm({ user, onEditProfileLocation, onShopCreated }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-3xl bg-white p-6 shadow-sm border border-slate-100">
-      <div className="border-b border-slate-100 pb-4">
-        <h2 className="text-xl font-bold text-forest">Add a New Shop Profile</h2>
+    <form onSubmit={handleSubmit} className="min-w-0 overflow-hidden rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm border border-slate-100">
+      <div className="border-b border-slate-100 pb-3 sm:pb-4">
+        <h2 className="text-lg sm:text-xl font-bold text-forest">Add a New Shop Profile</h2>
         <p className="text-xs text-slate-500">
           Select shop type, upload your shop photos from your device, and enter contact information.
         </p>
       </div>
 
       {/* Shop Type Selector */}
-      <div className="mt-5">
+      <div className="mt-4 sm:mt-5">
         <label className="text-xs font-bold uppercase tracking-wider text-forest block mb-2">
           Shop Type / Business Model *
         </label>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
           <label
-            className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer transition ${shopType === "product" ? "border-forest bg-forest/5 shadow-sm" : "border-slate-200 hover:bg-slate-50"
+            className={`flex items-center gap-3 p-3 sm:p-4 rounded-2xl border-2 cursor-pointer transition ${shopType === "product" ? "border-forest bg-forest/5 shadow-sm" : "border-slate-200 hover:bg-slate-50"
               }`}
           >
             <input
@@ -1685,14 +1882,14 @@ function ShopCreateForm({ user, onEditProfileLocation, onShopCreated }) {
               className="radio radio-success radio-sm"
             />
             <div>
-              <p className="font-bold text-forest flex items-center gap-1.5">
-                <ShoppingBag size={16} /> Product Selling Shop
+              <p className="font-bold text-sm sm:text-base text-forest flex items-center gap-1.5">
+                <ShoppingBag size={15} /> Product Selling Shop
               </p>
-              <p className="text-xs text-slate-500">Sell groceries, electronics, fashion, food items, etc.</p>
+              <p className="text-[11px] sm:text-xs text-slate-500">Sell groceries, electronics, fashion, food items, etc.</p>
             </div>
           </label>
           <label
-            className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer transition ${shopType === "service" ? "border-forest bg-forest/5 shadow-sm" : "border-slate-200 hover:bg-slate-50"
+            className={`flex items-center gap-3 p-3 sm:p-4 rounded-2xl border-2 cursor-pointer transition ${shopType === "service" ? "border-forest bg-forest/5 shadow-sm" : "border-slate-200 hover:bg-slate-50"
               }`}
           >
             <input
@@ -1704,17 +1901,17 @@ function ShopCreateForm({ user, onEditProfileLocation, onShopCreated }) {
               className="radio radio-success radio-sm"
             />
             <div>
-              <p className="font-bold text-forest flex items-center gap-1.5">
-                <Wrench size={16} /> Service Providing Shop
+              <p className="font-bold text-sm sm:text-base text-forest flex items-center gap-1.5">
+                <Wrench size={15} /> Service Providing Shop
               </p>
-              <p className="text-xs text-slate-500">Repairs, AC servicing, plumbing, salon, coaching, etc.</p>
+              <p className="text-[11px] sm:text-xs text-slate-500">Repairs, AC servicing, plumbing, salon, coaching, etc.</p>
             </div>
           </label>
         </div>
       </div>
 
       {/* Device Images */}
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 border-y border-slate-100 py-4">
+      <div className="mt-4 sm:mt-5 grid gap-3 sm:gap-4 sm:grid-cols-2 border-y border-slate-100 py-3.5 sm:py-4">
         <DeviceImagePicker
           label="Shop Logo / Profile Picture"
           onFileSelect={setLogoFile}
@@ -1728,23 +1925,23 @@ function ShopCreateForm({ user, onEditProfileLocation, onShopCreated }) {
       </div>
 
       {/* Details */}
-      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+      <div className="mt-4 sm:mt-5 grid gap-3 sm:grid-cols-2">
         <Field name="name" label="Business / Shop Name" required />
         <Field name="phone" label="Primary Phone Number" required />
         <Field name="phoneSecondary" label="Secondary Phone (Optional)" />
         <Field name="email" label="Business Contact Email" type="email" />
-        <label className="form-control gap-2 sm:col-span-2">
+        <label className="form-control min-w-0 gap-1.5 sm:gap-2 sm:col-span-2">
           <span className="text-xs font-semibold text-forest">Business Description</span>
           <textarea
             name="description"
             rows="2"
-            className="textarea textarea-bordered rounded-xl bg-cream"
+            className="textarea textarea-bordered w-full min-w-0 rounded-xl bg-cream text-xs sm:text-sm"
             placeholder="Tell your neighbors about your business..."
           />
         </label>
       </div>
 
-      <div className="mt-5">
+      <div className="mt-4 sm:mt-5">
         {ownerHasFixedLocation ? (
           <FixedOwnerLocationCard user={user} onEditProfileLocation={onEditProfileLocation} />
         ) : (
@@ -1752,12 +1949,12 @@ function ShopCreateForm({ user, onEditProfileLocation, onShopCreated }) {
         )}
       </div>
 
-      <fieldset className="mt-5">
+      <fieldset className="mt-4 sm:mt-5">
         <legend className="mb-2 text-xs font-semibold text-forest">Business Categories — Select at least one *</legend>
         {categories.isError ? (
           <p role="alert" className="text-xs text-red-700">{categories.error.message}</p>
         ) : (
-          <div className="grid max-h-40 grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
+          <div className="grid max-h-40 grid-cols-1 gap-2 overflow-auto sm:grid-cols-2 md:grid-cols-3">
             {(categories.data?.items || []).map((cat) => (
               <label key={cat._id} className="flex items-center gap-2 text-xs">
                 <input name="categories" value={cat._id} type="checkbox" className="checkbox checkbox-sm checkbox-success" />
@@ -1829,11 +2026,11 @@ function ShopEditForm({ shop, user, onEditProfileLocation, onDone }) {
   }
 
   return (
-    <form onSubmit={save} className="space-y-5 rounded-2xl bg-white p-5 sm:p-6 shadow-sm border border-slate-100">
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-        <div>
-          <h4 className="font-extrabold text-base text-forest flex items-center gap-2">
-            <Settings2 size={17} className="text-forest/80" /> Edit Shop Profile: {shop.name}
+    <form onSubmit={save} className="min-w-0 space-y-4 sm:space-y-5 rounded-2xl bg-white p-3.5 sm:p-6 shadow-sm border border-slate-100">
+      <div className="flex flex-wrap items-start sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div className="min-w-0">
+          <h4 className="font-extrabold text-sm sm:text-base text-forest flex items-center gap-2">
+            <Settings2 size={16} className="shrink-0 text-forest/80" /> <span className="truncate">Edit Shop Profile: {shop.name}</span>
           </h4>
           <p className="text-xs text-slate-500 mt-0.5">
             Update shop photos, business contact, type, and location details.
@@ -1893,7 +2090,7 @@ function ShopEditForm({ shop, user, onEditProfileLocation, onDone }) {
         {categories.isError ? (
           <p role="alert" className="text-xs text-red-700">{categories.error.message}</p>
         ) : (
-          <div className="grid max-h-40 grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
+          <div className="grid max-h-40 grid-cols-1 gap-2 overflow-auto sm:grid-cols-2 md:grid-cols-3">
             {(categories.data?.items || []).map((category) => (
               <label key={category._id} className="flex items-center gap-2 text-xs">
                 <input
@@ -2002,7 +2199,7 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
       setIsNegotiable(false);
       await queryClient.invalidateQueries({ queryKey: [createPath] });
       await queryClient.invalidateQueries({ queryKey: ["/shops"] });
-      toast.success(`${title} created successfully!`);
+      toast.success(`${title.replace(/s$/, "")} submitted for Admin review!`);
     } catch (error) {
       toast.error(error.message);
     } finally {
@@ -2011,11 +2208,11 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Top Shop Filter Bar */}
       {relevantShops.length > 0 && (
-        <div className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+        <div className="rounded-2xl bg-white p-3 sm:p-4 shadow-sm border border-slate-100 flex flex-wrap items-center justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <span className="text-xs font-bold text-forest uppercase tracking-wider">Filter by Shop:</span>
             <div className="flex flex-wrap gap-1.5">
               <button
@@ -2036,7 +2233,7 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
               ))}
             </div>
           </div>
-          <div className="flex flex-col items-end gap-0.5">
+          <div className="flex flex-col items-start sm:items-end gap-0.5">
             <span className="text-xs text-slate-400">{filteredItems.length} listed</span>
             <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
               <MapPin size={11} /> Pinned to your shop&apos;s fixed profile location
@@ -2054,9 +2251,9 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
           return (
             <div
               key={item._id}
-              className="rounded-2xl bg-white p-4 shadow-sm border border-slate-100 hover:border-forest/40 hover:shadow-md transition"
+              className="rounded-2xl bg-white p-3 sm:p-4 shadow-sm border border-slate-100 hover:border-forest/40 hover:shadow-md transition min-w-0"
             >
-              <div className="flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap sm:flex-nowrap items-start sm:items-center gap-2.5 sm:gap-4">
                 {/* Clickable Thumbnail */}
                 <div
                   onClick={() =>
@@ -2065,7 +2262,7 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
                       shop: relevantShops.find((s) => s._id === (item.shop?._id || item.shop)),
                     })
                   }
-                  className="group/img relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-cream flex items-center justify-center border border-slate-100 cursor-pointer shadow-2xs hover:scale-105 transition"
+                  className="group/img relative h-12 w-12 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-xl bg-cream flex items-center justify-center border border-slate-100 cursor-pointer shadow-2xs hover:scale-105 transition"
                   title="Click to view 3D Visiting Card"
                 >
                   {firstImage ? (
@@ -2091,19 +2288,34 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
                   className="min-w-0 flex-1 cursor-pointer group/title"
                   title="Click to view 3D Visiting Card"
                 >
-                  <div className="flex items-center gap-2">
-                    <p className="font-bold text-forest truncate group-hover/title:text-emerald-700 transition flex items-center gap-1.5">
-                      <span>{item.name}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-bold text-forest truncate group-hover/title:text-emerald-700 transition flex min-w-0 items-center gap-1.5">
+                      <span className="truncate">{item.name}</span>
                       {isProActive && (
                         <VerifiedBadge size={15} title="Verified Pro Listing" />
                       )}
-                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded opacity-0 group-hover/title:opacity-100 transition">
+                      <span className="hidden text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded opacity-0 group-hover/title:opacity-100 transition sm:inline">
                         📇 3D Card
                       </span>
                     </p>
                     {shopName && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium truncate">
+                      <span className="max-w-full text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium truncate">
                         🏬 {shopName}
+                      </span>
+                    )}
+                    {item.status === "pending" && (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                        ⏳ Under Review
+                      </span>
+                    )}
+                    {item.status === "banned" && (
+                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-800">
+                        🚫 Banned{item.banPurgeAt ? ` (${Math.max(0, Math.ceil((new Date(item.banPurgeAt) - Date.now()) / 86400000))}d left)` : ""}
+                      </span>
+                    )}
+                    {item.status === "rejected" && (
+                      <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
+                        ❌ Rejected
                       </span>
                     )}
                   </div>
@@ -2143,7 +2355,7 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
                 </div>
 
                 {/* Action buttons */}
-                <div className="flex items-center gap-2">
+                <div className="flex w-full sm:w-auto flex-wrap items-center justify-end sm:justify-start gap-1.5 sm:gap-2 pt-1 sm:pt-0 border-t border-slate-100/80 sm:border-t-0">
                   <button
                     onClick={() =>
                       setSelectedVisitingItem({
@@ -2151,19 +2363,19 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
                         shop: relevantShops.find((s) => s._id === (item.shop?._id || item.shop)),
                       })
                     }
-                    className="btn btn-sm rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold flex items-center gap-1 shadow-2xs"
+                    className="btn btn-xs sm:btn-sm rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold flex items-center gap-1 shadow-2xs"
                     title="View 3D Visiting Card"
                   >
-                    <CreditCard size={14} className="text-emerald-700" />
-                    <span className="hidden sm:inline">3D Card</span>
+                    <CreditCard size={13} className="text-emerald-700" />
+                    <span>3D Card</span>
                   </button>
                   <button
                     onClick={() => setEditingId(editingId === item._id ? "" : item._id)}
-                    className="btn btn-sm rounded-xl"
+                    className="btn btn-xs sm:btn-sm rounded-xl"
                   >
                     {editingId === item._id ? "Close" : "Edit"}
                   </button>
-                  <button onClick={() => remove(item)} className="btn btn-sm btn-ghost text-red-600 rounded-xl">
+                  <button onClick={() => remove(item)} className="btn btn-xs sm:btn-sm btn-ghost text-red-600 rounded-xl">
                     Delete
                   </button>
                 </div>
@@ -2184,14 +2396,14 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
       </div>
 
       {/* Add New Listing Form */}
-      <form onSubmit={handleCreate} className="rounded-3xl bg-white p-6 shadow-sm border border-slate-100">
-        <h2 className="font-bold text-forest text-lg">Add New {isProduct ? "Product" : "Service"}</h2>
+      <form onSubmit={handleCreate} className="min-w-0 overflow-hidden rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm border border-slate-100">
+        <h2 className="font-bold text-forest text-base sm:text-lg">Add New {isProduct ? "Product" : "Service"}</h2>
         <p className="text-xs text-slate-500 mt-1">
           Select the shop this {isProduct ? "product" : "service"} belongs to, upload up to 5 photos from your device, and fill in the details.
         </p>
 
         {relevantShops.length === 0 ? (
-          <div className="mt-5 rounded-2xl bg-amber-50 p-5 text-amber-800 text-sm">
+          <div className="mt-4 sm:mt-5 rounded-2xl bg-amber-50 p-3.5 sm:p-5 text-amber-800 text-xs sm:text-sm">
             <p className="font-bold">No {isProduct ? "Product Selling" : "Service Providing"} Shop Found!</p>
             <p className="text-xs mt-1">
               Please go to the <strong>"My Shops"</strong> tab and create a{" "}
@@ -2199,11 +2411,11 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
             </p>
           </div>
         ) : (
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <div className="mt-4 sm:mt-5 grid min-w-0 gap-3 sm:grid-cols-2">
             {/* Shop Selector */}
-            <label className="form-control gap-2">
+            <label className="form-control min-w-0 gap-1.5 sm:gap-2">
               <span className="text-xs font-semibold text-forest">Belongs to Shop *</span>
-              <select name="shop" required className="select select-bordered rounded-xl bg-cream">
+              <select name="shop" required className="select select-bordered w-full min-w-0 max-w-full rounded-xl bg-cream text-xs sm:text-sm">
                 <option value="">Choose a shop</option>
                 {relevantShops.map((shop) => (
                   <option key={shop._id} value={shop._id}>
@@ -2214,9 +2426,9 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
             </label>
 
             {/* Category Selector */}
-            <label className="form-control gap-2">
+            <label className="form-control min-w-0 gap-1.5 sm:gap-2">
               <span className="text-xs font-semibold text-forest">Category *</span>
-              <select name="category" required className="select select-bordered rounded-xl bg-cream">
+              <select name="category" required className="select select-bordered w-full min-w-0 max-w-full rounded-xl bg-cream text-xs sm:text-sm">
                 <option value="">Choose a category</option>
                 {(categories.data?.items || []).map((category) => (
                   <option key={category._id} value={category._id}>
@@ -2229,10 +2441,10 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
             <Field name="name" label="Name *" required />
 
             {/* Price Field with Negotiable Option */}
-            <div className="form-control gap-2">
-              <div className="flex items-center justify-between">
+            <div className="form-control min-w-0 gap-1.5 sm:gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="text-xs font-semibold text-forest">Price (BDT) *</span>
-                <label className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-emerald-700 select-none">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px] sm:text-xs font-semibold text-emerald-700 select-none">
                   <input
                     type="checkbox"
                     name="isNegotiable"
@@ -2295,7 +2507,7 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
                   className="input input-xs input-bordered w-full sm:w-60 rounded-lg bg-cream/70 text-xs"
                 />
               </div>
-              <div className="grid max-h-44 grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
+              <div className="grid max-h-44 grid-cols-1 gap-2 overflow-auto sm:grid-cols-2 md:grid-cols-3">
                 {keywords.map((keyword) => {
                   const isMatch = !keywordSearch || keyword.toLowerCase().includes(keywordSearch.toLowerCase());
                   return (
@@ -2477,7 +2689,7 @@ function ListingEditForm({ item, isProduct, keywords, categories, onDone }) {
             className="input input-xs input-bordered w-full sm:w-60 rounded-lg bg-cream/70 text-xs"
           />
         </div>
-        <div className="grid max-h-44 grid-cols-2 gap-2 overflow-auto sm:grid-cols-3">
+        <div className="grid max-h-44 grid-cols-1 gap-2 overflow-auto sm:grid-cols-2 md:grid-cols-3">
           {keywords.map((keyword) => {
             const isMatch = !editKeywordSearch || keyword.toLowerCase().includes(editKeywordSearch.toLowerCase());
             return (
@@ -2516,7 +2728,7 @@ function ListingEditForm({ item, isProduct, keywords, categories, onDone }) {
 
 function Field({ name, label, type = "text", required = false, defaultValue }) {
   return (
-    <label className="form-control gap-2">
+    <label className="form-control min-w-0 gap-1.5 sm:gap-2">
       <span className="text-xs font-semibold text-forest">{label}</span>
       <input
         name={name}
@@ -2524,7 +2736,7 @@ function Field({ name, label, type = "text", required = false, defaultValue }) {
         defaultValue={defaultValue}
         required={required}
         min={type === "number" ? "0" : undefined}
-        className="input input-bordered rounded-xl bg-cream"
+        className="input input-bordered w-full min-w-0 max-w-full rounded-xl bg-cream text-xs sm:text-sm"
       />
     </label>
   );
@@ -2542,9 +2754,15 @@ function Overview({ user, stats, shops, products, services, orders, bookings, in
   const cards =
     user.role === "admin"
       ? [
-        ["Users", stats.data?.users ?? "—", Users],
-        ["Shops", stats.data?.shops ?? "—", Store],
-        ["Products", stats.data?.products ?? "—", Package],
+        ["Shop Owners", stats.data?.owners ?? "—", Store, "owners"],
+        ["Customers", stats.data?.customers ?? "—", Users, "customers"],
+        ["Verified Owners", stats.data?.verifiedOwners ?? "—", BadgeCheck, "owners"],
+        ["Under Review", stats.data?.pendingApprovals ?? "—", ShieldCheck, "approvals", stats.data?.pendingApprovals || 0],
+        ["Drift List (14d)", stats.data?.driftUsers ?? "—", Trash2, "drift"],
+        ["Support Desk Pending", stats.data?.pendingSupportThreads ?? 0, Headphones, "support-inbox", stats.data?.pendingSupportThreads || 0],
+        ["Total Orders", stats.data?.totalOrders ?? "—", ShoppingBag, "orders", incompleteOrdersCount],
+        ["Total Bookings", stats.data?.totalBookings ?? "—", CalendarDays, "bookings", incompleteBookingsCount],
+        ["Total Sales", stats.data?.totalSalesRevenue !== undefined ? formatCurrency(stats.data.totalSalesRevenue) : "—", CircleDollarSign, "owners"],
       ]
       : customer
         ? [
@@ -2562,50 +2780,79 @@ function Overview({ user, stats, shops, products, services, orders, bookings, in
           ["Bookings", bookings.data?.items?.length ?? "—", CalendarDays, "bookings", incompleteBookingsCount],
         ];
 
+  const kpiGridCols =
+    user.role === "admin"
+      ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+      : customer
+        ? "grid-cols-2 lg:grid-cols-4"
+        : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6";
+
   return (
     <div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {cards.map(([label, value, Icon, targetTab, pendingCount]) => (
-          <div
+      <div className={`grid gap-2 sm:gap-2.5 ${kpiGridCols}`}>
+        {cards.map(([label, value, Icon, targetTab, pendingCount], idx) => (
+          <motion.div
             key={label}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, delay: idx * 0.025 }}
             onClick={() => targetTab && setTab?.(targetTab)}
-            className={`rounded-3xl bg-white p-5 shadow-sm transition hover:shadow-md ${targetTab ? "cursor-pointer hover:border-forest/20 border border-slate-50" : ""
-              }`}
+            className={`group min-w-0 rounded-2xl border border-forest/10 border-b-[2.5px] border-b-emerald-900/15 bg-white px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-[0_4px_14px_rgba(20,58,44,0.04)] transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 ${
+              targetTab ? "cursor-pointer hover:border-forest/30" : ""
+            }`}
           >
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-slate-500">{label}</span>
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-lime/50 text-forest">
-                <Icon size={18} />
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                {label}
+              </span>
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-lime/60 text-forest transition-transform group-hover:scale-105">
+                <Icon size={13} />
               </span>
             </div>
-            <div className="mt-4 flex items-baseline justify-between gap-2">
-              <p className="text-3xl font-extrabold text-forest">{value}</p>
-              {pendingCount > 0 && (
-                <span className="flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-600 border border-rose-200">
-                  <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
-                  {pendingCount} Pending
+            <div className="mt-1 flex items-center justify-between gap-1.5">
+              <p className="truncate text-base sm:text-lg font-black tracking-tight text-forest dark:text-white leading-tight">
+                {value}
+              </p>
+              {pendingCount > 0 ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-50 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-600 border border-rose-200">
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+                  {pendingCount}
                 </span>
+              ) : (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/80" title="Live updated" />
               )}
             </div>
-            <p className="mt-1 text-xs text-slate-400">Live updated</p>
-          </div>
+          </motion.div>
         ))}
       </div>
 
+      {(user.role === "admin" || owner) && (
+        <DashboardAnalyticsSection
+          user={user}
+          statsData={stats.data}
+          shops={allShops}
+          products={products.data?.items || []}
+          services={services.data?.items || []}
+          orders={orders.data?.items || []}
+          bookings={bookings.data?.items || []}
+          setTab={setTab}
+        />
+      )}
+
       {owner && !allShops.length && (
-        <div className="mt-6 rounded-3xl bg-forest p-7 text-white">
+        <div className="mt-4 sm:mt-6 rounded-2xl sm:rounded-3xl bg-forest p-4 sm:p-7 text-white">
           <Store className="text-lime" />
-          <h2 className="mt-3 text-xl font-bold">Make your businesses part of the neighborhood</h2>
-          <p className="mt-2 max-w-xl text-sm text-white/65">
+          <h2 className="mt-2.5 sm:mt-3 text-lg sm:text-xl font-bold">Make your businesses part of the neighborhood</h2>
+          <p className="mt-1.5 sm:mt-2 max-w-xl text-xs sm:text-sm text-white/65">
             Add product selling or service providing shops to LocalSphere. Upload photos directly from your device.
           </p>
-          <button onClick={() => setTab("shop")} className="btn mt-5 rounded-full border-0 bg-lime text-forest font-bold">
+          <button onClick={() => setTab("shop")} className="btn btn-sm sm:btn-md mt-4 sm:mt-5 rounded-full border-0 bg-lime text-forest font-bold">
             Create your first shop
           </button>
         </div>
       )}
 
-      <div className="mt-6 grid gap-4 md:grid-cols-2">
+      <div className="mt-4 sm:mt-6 grid gap-3 sm:gap-4 md:grid-cols-2">
         <QuickAction
           icon={CircleDollarSign}
           title={owner ? "Manage your shops" : "Discover somewhere new"}
@@ -2627,22 +2874,22 @@ function Overview({ user, stats, shops, products, services, orders, bookings, in
 function QuickAction({ icon: Icon, title, text, href, onClick }) {
   const content = (
     <>
-      <span className="grid h-11 w-11 place-items-center rounded-xl bg-lime/50 text-forest">
+      <span className="grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center rounded-xl bg-lime/50 text-forest">
         <Icon size={18} />
       </span>
-      <span className="ml-4 flex-1">
-        <strong className="block text-sm text-forest">{title}</strong>
-        <span className="mt-1 block text-xs text-slate-500">{text}</span>
+      <span className="ml-3 sm:ml-4 min-w-0 flex-1">
+        <strong className="block text-sm text-forest leading-snug">{title}</strong>
+        <span className="mt-0.5 sm:mt-1 block text-xs text-slate-500">{text}</span>
       </span>
-      <ArrowUpRight size={17} className="text-slate-400" />
+      <ArrowUpRight size={17} className="shrink-0 text-slate-400" />
     </>
   );
   return href && href !== "#" ? (
-    <Link to={href} className="flex items-center rounded-3xl bg-white p-5 shadow-sm">
+    <Link to={href} className="flex items-center rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5 shadow-sm">
       {content}
     </Link>
   ) : (
-    <button onClick={onClick} className="flex items-center rounded-3xl bg-white p-5 text-left shadow-sm">
+    <button onClick={onClick} className="flex items-center rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5 text-left shadow-sm">
       {content}
     </button>
   );
@@ -2717,43 +2964,43 @@ function ReviewsPanel({ user }) {
   });
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-4 sm:space-y-6">
       {/* Top Banner & Review Metrics: Only Owner sees average rating boxes */}
       {isOwner ? (
-        <div className="rounded-3xl bg-white p-6 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-5">
+        <div className="rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-3.5 sm:gap-5">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
+            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-amber-700 flex items-center gap-1.5">
               <Star size={13} className="fill-amber-500 text-amber-500" />
               Shop Owner Ratings &amp; Feedback
             </span>
-            <h2 className="text-2xl font-extrabold text-forest mt-1">Product &amp; Service Reviews</h2>
+            <h2 className="text-lg sm:text-2xl font-extrabold text-forest mt-1">Product &amp; Service Reviews</h2>
             <p className="text-xs text-slate-500 mt-1">
               Real-time ratings, reviews, and average satisfaction scores across all your products and services.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
             {/* Overall Average Rating Pill */}
-            <div className="rounded-2xl bg-amber-50 px-4 py-2.5 text-amber-900 border border-amber-200/80 flex items-center gap-3 shadow-2xs">
-              <div className="grid h-10 w-10 place-items-center rounded-xl bg-amber-400 text-white font-black text-lg shadow-xs">
+            <div className="rounded-2xl bg-amber-50 px-3 py-2 sm:px-4 sm:py-2.5 text-amber-900 border border-amber-200/80 flex items-center gap-2.5 sm:gap-3 shadow-2xs">
+              <div className="grid h-8 w-8 sm:h-10 sm:w-10 place-items-center rounded-xl bg-amber-400 text-white font-black text-base sm:text-lg shadow-xs">
                 ★
               </div>
               <div>
                 <span className="text-[10px] uppercase font-bold text-amber-800 block">Overall Avg</span>
-                <span className="text-lg font-extrabold text-forest">
+                <span className="text-base sm:text-lg font-extrabold text-forest">
                   {averageRating} <span className="text-xs font-medium text-slate-400">/ 5.0</span>
                 </span>
               </div>
             </div>
 
             {/* Products Average Rating Pill */}
-            <div className="rounded-2xl bg-emerald-50 px-4 py-2.5 text-emerald-900 border border-emerald-200/80 flex items-center gap-3 shadow-2xs">
-              <div className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-700 text-white font-bold text-sm shadow-xs">
+            <div className="rounded-2xl bg-emerald-50 px-3 py-2 sm:px-4 sm:py-2.5 text-emerald-900 border border-emerald-200/80 flex items-center gap-2.5 sm:gap-3 shadow-2xs">
+              <div className="grid h-8 w-8 sm:h-10 sm:w-10 place-items-center rounded-xl bg-emerald-700 text-white font-bold text-sm shadow-xs">
                 🛍️
               </div>
               <div>
                 <span className="text-[10px] uppercase font-bold text-emerald-800 block">Products Avg</span>
-                <span className="text-lg font-extrabold text-forest">
+                <span className="text-base sm:text-lg font-extrabold text-forest">
                   {productAvgRating !== "—" ? `${productAvgRating} ★` : "—"}
                   <span className="text-[11px] font-normal text-slate-500 ml-1">({productReviews.length})</span>
                 </span>
@@ -2761,13 +3008,13 @@ function ReviewsPanel({ user }) {
             </div>
 
             {/* Services Average Rating Pill */}
-            <div className="rounded-2xl bg-sky-50 px-4 py-2.5 text-sky-900 border border-sky-200/80 flex items-center gap-3 shadow-2xs">
-              <div className="grid h-10 w-10 place-items-center rounded-xl bg-sky-700 text-white font-bold text-sm shadow-xs">
+            <div className="rounded-2xl bg-sky-50 px-3 py-2 sm:px-4 sm:py-2.5 text-sky-900 border border-sky-200/80 flex items-center gap-2.5 sm:gap-3 shadow-2xs">
+              <div className="grid h-8 w-8 sm:h-10 sm:w-10 place-items-center rounded-xl bg-sky-700 text-white font-bold text-sm shadow-xs">
                 🔧
               </div>
               <div>
                 <span className="text-[10px] uppercase font-bold text-sky-800 block">Services Avg</span>
-                <span className="text-lg font-extrabold text-forest">
+                <span className="text-base sm:text-lg font-extrabold text-forest">
                   {serviceAvgRating !== "—" ? `${serviceAvgRating} ★` : "—"}
                   <span className="text-[11px] font-normal text-slate-500 ml-1">({serviceReviews.length})</span>
                 </span>
@@ -2775,31 +3022,31 @@ function ReviewsPanel({ user }) {
             </div>
 
             {/* Total Reviews Pill */}
-            <div className="rounded-2xl bg-slate-50 px-4 py-2.5 text-slate-700 border border-slate-200 shadow-2xs">
+            <div className="rounded-2xl bg-slate-50 px-3 py-2 sm:px-4 sm:py-2.5 text-slate-700 border border-slate-200 shadow-2xs">
               <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Feedback</span>
-              <span className="text-lg font-extrabold text-forest">{totalReviews}</span>
+              <span className="text-base sm:text-lg font-extrabold text-forest">{totalReviews}</span>
             </div>
           </div>
         </div>
       ) : (
-        <div className="rounded-3xl bg-white p-6 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-4">
+        <div className="rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
+            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
               <Star size={13} className="fill-emerald-500 text-emerald-500" />
               My Feedback &amp; Ratings (আমার দেওয়া রিভিউ ও রেটিং)
             </span>
-            <h2 className="text-2xl font-extrabold text-forest mt-1">My Submitted Reviews</h2>
+            <h2 className="text-lg sm:text-2xl font-extrabold text-forest mt-1">My Submitted Reviews</h2>
             <p className="text-xs text-slate-500 mt-1">
               Browse and track all the feedback, comments, and ratings you have submitted for local shops, products, and services.
             </p>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="rounded-2xl bg-emerald-50 px-4 py-2.5 text-emerald-900 border border-emerald-200/80 shadow-2xs flex items-center gap-3">
+            <div className="rounded-2xl bg-emerald-50 px-3.5 py-2 sm:px-4 sm:py-2.5 text-emerald-900 border border-emerald-200/80 shadow-2xs flex items-center gap-2.5 sm:gap-3">
               <span className="text-lg">✍️</span>
               <div>
                 <span className="text-[10px] uppercase font-bold text-emerald-700 block">Total Reviews Given</span>
-                <span className="text-base font-extrabold text-forest">{totalReviews} Submitted</span>
+                <span className="text-sm sm:text-base font-extrabold text-forest">{totalReviews} Submitted</span>
               </div>
             </div>
           </div>
@@ -2807,25 +3054,25 @@ function ReviewsPanel({ user }) {
       )}
 
       {/* Search & Filter Bar */}
-      <div className="rounded-2xl bg-white p-4 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl bg-white p-3 sm:p-4 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 min-w-0">
         {/* Search Input */}
-        <div className="relative flex-1 min-w-[220px]">
+        <div className="relative min-w-0 w-full flex-1 sm:w-auto sm:min-w-[220px]">
           <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Search reviews by customer name, shop, or text..."
+            placeholder="Search reviews by customer, shop, text..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-forest focus:bg-white focus:outline-none"
+            className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-forest focus:bg-white focus:outline-none"
           />
         </div>
 
         {/* Type Filter Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs">
           <button
             type="button"
             onClick={() => setFilterType("all")}
-            className={`rounded-xl px-3 py-1.5 font-bold transition ${filterType === "all"
+            className={`rounded-xl px-2.5 py-1.5 sm:px-3 font-bold transition ${filterType === "all"
               ? "bg-forest text-white shadow-xs"
               : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               }`}
@@ -2835,7 +3082,7 @@ function ReviewsPanel({ user }) {
           <button
             type="button"
             onClick={() => setFilterType("product")}
-            className={`rounded-xl px-3 py-1.5 font-bold transition flex items-center gap-1 ${filterType === "product"
+            className={`rounded-xl px-2.5 py-1.5 sm:px-3 font-bold transition flex items-center gap-1 ${filterType === "product"
               ? "bg-emerald-800 text-white shadow-xs"
               : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               }`}
@@ -2846,7 +3093,7 @@ function ReviewsPanel({ user }) {
           <button
             type="button"
             onClick={() => setFilterType("service")}
-            className={`rounded-xl px-3 py-1.5 font-bold transition flex items-center gap-1 ${filterType === "service"
+            className={`rounded-xl px-2.5 py-1.5 sm:px-3 font-bold transition flex items-center gap-1 ${filterType === "service"
               ? "bg-sky-800 text-white shadow-xs"
               : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               }`}
@@ -2857,7 +3104,7 @@ function ReviewsPanel({ user }) {
         </div>
 
         {/* Rating Filter Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5 text-xs border-l border-slate-200 pl-2">
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:text-xs sm:border-l sm:border-slate-200 sm:pl-2">
           <button
             type="button"
             onClick={() => setFilterRating("all")}
@@ -2948,9 +3195,6 @@ function ReviewsPanel({ user }) {
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <h4 className="truncate font-bold text-slate-900 text-sm">{authorName}</h4>
-                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 shrink-0">
-                            Verified Customer
-                          </span>
                         </div>
                         <time className="block text-[11px] text-slate-400 mt-0.5">
                           {new Date(review.createdAt).toLocaleDateString(undefined, {
@@ -3118,7 +3362,7 @@ function CustomersPanel({ ordersQuery, bookingsQuery, setTab }) {
       });
     }
     const entry = customerMap.get(cid);
-    const amount = Number(order.total || order.subtotal || 0) + Number(order.deliveryCharge || 0);
+    const amount = order.total != null ? Number(order.total) : Number(order.subtotal || 0) + Number(order.deliveryCharge || 0);
     entry.totalSpent += amount;
     entry.orders.push(order);
     if (order.shop?.name) entry.shops.add(order.shop.name);
@@ -3205,31 +3449,31 @@ function CustomersPanel({ ordersQuery, bookingsQuery, setTab }) {
   );
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-4 sm:space-y-6">
       {/* Header Banner */}
-      <div className="rounded-3xl bg-white p-6 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
+          <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
             <CheckCircle2 size={13} className="text-emerald-600" />
             Delivered Orders & Completed Services
           </span>
-          <h2 className="text-2xl font-extrabold text-forest mt-1">Shop Customers & Past Clients</h2>
+          <h2 className="text-lg sm:text-2xl font-extrabold text-forest mt-1">Shop Customers & Past Clients</h2>
           <p className="text-xs text-slate-500 mt-1">
             Customers who have received products or completed service appointments from your shops.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 text-xs">
-          <div className="rounded-2xl bg-emerald-50 px-4 py-2.5 text-emerald-900 border border-emerald-100">
+          <div className="rounded-2xl bg-emerald-50 px-3 py-2 sm:px-4 sm:py-2.5 text-emerald-900 border border-emerald-100">
             <span className="text-[10px] uppercase font-bold text-emerald-600 block">Total Customers</span>
-            <span className="text-base font-extrabold">{allCustomerList.length}</span>
+            <span className="text-sm sm:text-base font-extrabold">{allCustomerList.length}</span>
           </div>
-          <div className="rounded-2xl bg-lime/20 px-4 py-2.5 text-forest border border-lime/40">
+          <div className="rounded-2xl bg-lime/20 px-3 py-2 sm:px-4 sm:py-2.5 text-forest border border-lime/40">
             <span className="text-[10px] uppercase font-bold text-forest/70 block">Completed Sales</span>
-            <span className="text-base font-extrabold">{formatCurrency(totalRevenue)}</span>
+            <span className="text-sm sm:text-base font-extrabold">{formatCurrency(totalRevenue)}</span>
           </div>
-          <div className="rounded-2xl bg-slate-50 px-4 py-2.5 text-slate-700 border border-slate-200">
+          <div className="rounded-2xl bg-slate-50 px-3 py-2 sm:px-4 sm:py-2.5 text-slate-700 border border-slate-200">
             <span className="text-[10px] uppercase font-bold text-slate-400 block">Delivered · Completed</span>
-            <span className="text-base font-extrabold">
+            <span className="text-sm sm:text-base font-extrabold">
               {totalDeliveredOrders} 🛍️ · {totalCompletedBookings} 🛠️
             </span>
           </div>
@@ -3238,16 +3482,16 @@ function CustomersPanel({ ordersQuery, bookingsQuery, setTab }) {
 
       {/* Search & Filter Controls */}
       {allCustomerList.length > 0 && (
-        <div className="rounded-2xl bg-white p-4 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl bg-white p-3 sm:p-4 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 min-w-0">
           {/* Search Bar */}
-          <div className="relative flex-1 min-w-[220px]">
+          <div className="relative min-w-0 w-full flex-1 sm:w-auto sm:min-w-[220px]">
             <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search by customer name, phone, address, product, or service..."
+              placeholder="Search by customer, phone, item..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-forest focus:bg-white focus:outline-none"
+              className="w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:border-forest focus:bg-white focus:outline-none"
             />
           </div>
 
@@ -3315,39 +3559,35 @@ function CustomersPanel({ ordersQuery, bookingsQuery, setTab }) {
             return (
               <article
                 key={customer._id}
-                className="rounded-3xl bg-white p-6 shadow-sm border border-slate-100 transition hover:shadow-md"
+                className="min-w-0 overflow-hidden rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm border border-slate-100 transition hover:shadow-md"
               >
                 {/* Customer Top Bar */}
-                <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100">
-                  <div className="flex items-center gap-4">
-                    <div className="grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-emerald-600 to-forest text-lg font-black text-white shadow-xs">
+                <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 sm:gap-4 sm:pb-4 border-b border-slate-100">
+                  <div className="flex min-w-0 flex-1 items-start sm:items-center gap-3 sm:gap-4">
+                    <div className="grid h-11 w-11 sm:h-14 sm:w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-emerald-600 to-forest text-base sm:text-lg font-black text-white shadow-xs">
                       {initials}
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-lg font-bold text-forest">{customer.name}</h3>
-                        <span className="rounded-full bg-emerald-100/80 px-2 py-0.5 text-[11px] font-bold text-emerald-800 flex items-center gap-1">
-                          <CheckCircle2 size={11} />
-                          Verified Buyer
-                        </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <h3 className="text-base sm:text-lg font-bold text-forest break-words">{customer.name}</h3>
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] sm:text-xs text-slate-500">
                         {phoneStr && (
                           <a
                             href={`tel:${phoneStr}`}
-                            className="flex items-center gap-1 font-semibold text-slate-700 hover:text-emerald-700"
+                            className="flex items-center gap-1 font-semibold text-slate-700 hover:text-emerald-700 break-all"
                           >
                             📞 {phoneStr}
                           </a>
                         )}
                         <a
                           href={`mailto:${customer.email}`}
-                          className="flex items-center gap-1 hover:text-emerald-700"
+                          className="flex items-center gap-1 hover:text-emerald-700 break-all"
                         >
                           ✉️ {customer.email}
                         </a>
-                        <span className="flex items-center gap-1 text-emerald-700 font-medium">
-                          <MapPin size={12} /> {locationStr}
+                        <span className="flex items-center gap-1 text-emerald-700 font-medium break-words">
+                          <MapPin size={12} className="shrink-0" /> {locationStr}
                         </span>
                       </div>
                     </div>
@@ -3355,11 +3595,11 @@ function CustomersPanel({ ordersQuery, bookingsQuery, setTab }) {
 
                   {/* Total Metrics for this Customer */}
                   <div className="flex items-center gap-3">
-                    <div className="text-right">
+                    <div className="sm:text-right">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
                         Total Completed
                       </span>
-                      <span className="text-lg font-extrabold text-forest">
+                      <span className="text-base sm:text-lg font-extrabold text-forest">
                         {formatCurrency(totalSpent)}
                       </span>
                     </div>
@@ -3377,21 +3617,22 @@ function CustomersPanel({ ordersQuery, bookingsQuery, setTab }) {
                     {/* Delivered Product Orders */}
                     {orders.map((order) => {
                       const orderTotal =
-                        Number(order.total || order.subtotal || 0) +
-                        (order.deliveryCharge ? Number(order.deliveryCharge) : 0);
+                        order.total != null
+                          ? Number(order.total)
+                          : Number(order.subtotal || 0) + (order.deliveryCharge ? Number(order.deliveryCharge) : 0);
                       const deliveredDate = order.updatedAt || order.createdAt;
 
                       return (
                         <div
                           key={order._id}
-                          className="rounded-2xl border border-emerald-100 bg-emerald-50/20 p-4 text-xs space-y-2.5"
+                          className="min-w-0 overflow-hidden rounded-2xl border border-emerald-100 bg-emerald-50/20 p-3 sm:p-4 text-xs space-y-2 sm:space-y-2.5"
                         >
                           {/* Order Badge & Shop Name */}
-                          <div className="flex items-center justify-between">
-                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2.5 py-0.5 font-bold text-emerald-800 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800 text-[10px] sm:text-[11px]">
                               🛍️ Product Delivered
                             </span>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                               <button
                                 type="button"
                                 onClick={() => printOrderInvoice(order)}
@@ -3401,7 +3642,7 @@ function CustomersPanel({ ordersQuery, bookingsQuery, setTab }) {
                                 <Printer size={10} /> Print
                               </button>
                               <span className="font-bold text-slate-700 flex items-center gap-1">
-                                <Store size={12} className="text-emerald-600" />
+                                <Store size={12} className="shrink-0 text-emerald-600" />
                                 {order.shop?.name || "Shop"}
                               </span>
                             </div>
@@ -3462,14 +3703,14 @@ function CustomersPanel({ ordersQuery, bookingsQuery, setTab }) {
                       return (
                         <div
                           key={booking._id}
-                          className="rounded-2xl border border-amber-100 bg-amber-50/20 p-4 text-xs space-y-2.5"
+                          className="min-w-0 overflow-hidden rounded-2xl border border-amber-100 bg-amber-50/20 p-3 sm:p-4 text-xs space-y-2 sm:space-y-2.5"
                         >
                           {/* Service Badge & Shop */}
-                          <div className="flex items-center justify-between">
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2.5 py-0.5 font-bold text-amber-900 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 font-bold text-amber-900 text-[10px] sm:text-[11px]">
                               🛠️ Service Provided
                             </span>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                               <button
                                 type="button"
                                 onClick={() => printBookingVoucher(booking)}
@@ -3479,7 +3720,7 @@ function CustomersPanel({ ordersQuery, bookingsQuery, setTab }) {
                                 <Printer size={10} /> Print
                               </button>
                               <span className="font-bold text-slate-700 flex items-center gap-1">
-                                <Store size={12} className="text-amber-600" />
+                                <Store size={12} className="shrink-0 text-amber-600" />
                                 {booking.shop?.name || "Shop"}
                               </span>
                             </div>
@@ -3583,7 +3824,7 @@ function ReportManagement() {
     <section className="space-y-3">
       {query.data?.items?.length ? (
         query.data.items.map((report) => (
-          <article key={report._id} className="rounded-2xl bg-white p-5 shadow-sm">
+          <article key={report._id} className="rounded-2xl bg-white p-3.5 sm:p-5 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="font-bold text-forest">
@@ -3614,7 +3855,8 @@ function ReportManagement() {
   );
 }
 
-function ProfileSettings({ user, updateProfile }) {
+function ProfileSettings({ user, updateProfile, ownerBannedAlerts = [] }) {
+  const { openSupport } = useSupportChat();
   const queryClient = useQueryClient();
   const categories = useCollection("/categories", { type: "shop", limit: 100 });
   const [location, setLocation] = useState({
@@ -3666,13 +3908,20 @@ function ProfileSettings({ user, updateProfile }) {
     }
   }
   return (
-    <div className="space-y-5">
-      <form onSubmit={save} className="space-y-5 rounded-3xl bg-white p-6 shadow-sm">
+    <div className="space-y-4 sm:space-y-5">
+      <form onSubmit={save} className="min-w-0 overflow-hidden space-y-4 sm:space-y-5 rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-            {user.role === "owner" ? "Shop Owner Account" : "Customer Account"}
-          </p>
-          <h2 className="mt-2 text-xl font-bold text-forest">Profile information</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-700">
+              {user.role === "owner" ? "Shop Owner Account" : user.role === "admin" ? "Admin Account" : "Customer Account"}
+            </p>
+            {user.uid && (
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-forest">
+                UID: {user.uid}
+              </span>
+            )}
+          </div>
+          <h2 className="mt-1 sm:mt-2 text-lg sm:text-xl font-bold text-forest">Profile information</h2>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field name="name" label="Name" defaultValue={user.name} required />
@@ -3680,11 +3929,11 @@ function ProfileSettings({ user, updateProfile }) {
           <Field name="phone" label="Phone" defaultValue={user.phone} />
         </div>
         {user.role === "owner" && (
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950 flex items-start gap-2">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 sm:px-4 sm:py-3 text-xs text-emerald-950 flex items-start gap-2">
             <Lock size={15} className="mt-0.5 shrink-0 text-emerald-700" />
-            <div>
+            <div className="min-w-0">
               <p className="font-extrabold text-forest">Fixed Business Location &amp; Map Pin</p>
-              <p className="mt-0.5 text-slate-600">
+              <p className="mt-0.5 text-[11px] sm:text-xs text-slate-600">
                 Type your area/address below and the map pin updates automatically. Saving updates your fixed location across all your <strong>Shops, Services, and Products</strong>.
               </p>
             </div>
@@ -3702,7 +3951,7 @@ function ProfileSettings({ user, updateProfile }) {
             {categories.isError ? (
               <p role="alert" className="text-xs text-red-700">{categories.error.message}</p>
             ) : (
-              <div className="grid max-h-40 grid-cols-2 gap-2 overflow-auto">
+              <div className="grid max-h-40 grid-cols-1 gap-2 overflow-auto sm:grid-cols-2 md:grid-cols-3">
                 {(categories.data?.items || []).map((category) => (
                   <label key={category._id} className="flex items-center gap-2 text-xs">
                     <input
@@ -3726,12 +3975,56 @@ function ProfileSettings({ user, updateProfile }) {
         )}
         <button className="btn rounded-xl border-0 bg-forest text-white">Save profile</button>
       </form>
-      <PasswordSettings />
+      {user.role === "owner" && (
+        <section className="rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-bold text-forest text-base sm:text-lg">Shop, Product &amp; Service Standing</h2>
+              <p className="text-xs text-slate-500">
+                Monitor whether any of your shops, products, or services have been banned or restricted by Admin.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openSupport("owner")}
+              className="btn btn-xs rounded-full border border-amber-300 bg-amber-50 text-amber-900 font-bold"
+            >
+              Contact Shop Owner Support
+            </button>
+          </div>
+          {ownerBannedAlerts.length > 0 ? (
+            <div className="space-y-2">
+              {ownerBannedAlerts.map((b) => (
+                <div key={`${b.kind}-${b.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/70 p-3 text-xs">
+                  <div>
+                    <p className="font-extrabold text-rose-800">
+                      🚫 Banned {b.kind}: {b.name}
+                    </p>
+                    <p className="text-slate-600 mt-0.5">
+                      {b.note ? `Reason: ${b.note} · ` : ""}
+                      Hidden from Discover, Products, Services &amp; Search · Pending permanent removal in <strong>{b.daysLeft} day(s)</strong>
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+                    {b.daysLeft}d Pending
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs font-semibold text-emerald-800 flex items-center gap-2">
+              <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+              <span>Good standing! None of your shops, products, or services are banned.</span>
+            </div>
+          )}
+        </section>
+      )}
+      <PasswordSettings user={user} />
     </div>
   );
 }
 
-function PasswordSettings() {
+function PasswordSettings({ user }) {
   async function save(event) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -3744,11 +4037,12 @@ function PasswordSettings() {
       toast.error(error.message);
     }
   }
+  const minChars = user?.role === "admin" ? 6 : 10;
   return (
-    <form onSubmit={save} className="grid gap-3 rounded-3xl bg-white p-6 shadow-sm sm:grid-cols-2">
+    <form onSubmit={save} className="grid gap-3 rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm sm:grid-cols-2">
       <h2 className="font-bold text-forest sm:col-span-2">Change password</h2>
       <Field name="currentPassword" label="Current password" type="password" required />
-      <Field name="newPassword" label="New password (at least 10 characters)" type="password" required />
+      <Field name="newPassword" label={`New password (at least ${minChars} characters)`} type="password" required />
       <button className="btn rounded-xl border-0 bg-forest text-white sm:col-span-2">Update password</button>
     </form>
   );
@@ -3762,8 +4056,8 @@ function DiscoveryHistory() {
   const viewed = query.data?.recentlyViewed || [];
   const searches = query.data?.searchHistory || [];
   return (
-    <div className="space-y-5">
-      <section className="rounded-3xl bg-white p-6 shadow-sm">
+    <div className="space-y-4 sm:space-y-5">
+      <section className="rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm">
         <h2 className="mb-4 font-bold text-forest">Recently viewed products</h2>
         {viewed.length ? (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -3788,8 +4082,8 @@ function DiscoveryHistory() {
           <p className="text-sm text-slate-500">Products you open will appear here.</p>
         )}
       </section>
-      <section className="rounded-3xl bg-white p-6 shadow-sm">
-        <h2 className="mb-4 font-bold text-forest">Recent searches</h2>
+      <section className="rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm">
+        <h2 className="mb-3.5 sm:mb-4 font-bold text-forest">Recent searches</h2>
         {searches.length ? (
           <ul className="space-y-2">
             {searches.map((entry, index) => (
@@ -3829,32 +4123,71 @@ function WishlistPanel({ toggleWishlist }) {
     return <p role="alert" className="rounded-2xl bg-red-50 p-5 text-sm text-red-700">{query.error.message}</p>;
   const items = query.data?.items || [];
   return (
-    <section className="rounded-3xl bg-white p-6 shadow-sm">
-      <h2 className="mb-5 font-bold text-forest">Saved products</h2>
+    <section className="rounded-2xl sm:rounded-3xl border border-slate-100 bg-white p-3.5 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="mb-4 sm:mb-5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div>
+          <h2 className="text-base sm:text-lg font-extrabold text-forest dark:text-white">Saved products</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Products you heart while exploring neighborhood shops.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 dark:border-emerald-700/40 dark:bg-emerald-950/60 dark:text-emerald-300">
+          <Heart size={13} className="fill-rose-500 text-rose-500" /> {items.length} saved
+        </span>
+      </div>
       {items.length ? (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3 sm:gap-4 sm:grid-cols-2">
           {items.map((item) => (
-            <article key={item._id} className="flex gap-4 rounded-2xl bg-cream p-4">
-              {item.images?.[0] && (
-                <img src={getImageUrl(item.images[0])} alt="" className="h-20 w-20 rounded-xl object-cover" />
+            <article
+              key={item._id}
+              className="flex items-center gap-3 sm:gap-4 rounded-2xl border border-slate-100 bg-cream/80 p-3 sm:p-4 transition hover:shadow-md dark:border-slate-800 dark:bg-slate-800/70 min-w-0"
+            >
+              {item.images?.[0] ? (
+                <img src={getImageUrl(item.images[0])} alt={item.name} className="h-16 w-16 sm:h-20 sm:w-20 shrink-0 rounded-xl object-cover shadow-xs" />
+              ) : (
+                <div className="grid h-16 w-16 sm:h-20 sm:w-20 shrink-0 place-items-center rounded-xl bg-lime/25 text-forest">
+                  <Package size={20} />
+                </div>
               )}
               <div className="min-w-0 flex-1">
-                <Link to={`/products/${item._id}`} className="font-semibold text-forest">
+                <Link to={`/products/${item._id}`} className="block truncate text-sm sm:text-base font-bold text-forest hover:underline dark:text-white">
                   {item.name}
                 </Link>
-                <p className="mt-1 text-sm text-slate-500">{formatCurrency(item.price)}</p>
-                <button onClick={() => remove(item._id)} className="mt-2 text-xs font-semibold text-red-600">
-                  Remove
-                </button>
+                <p className="mt-1 text-sm font-extrabold text-emerald-700 dark:text-lime">{formatCurrency(item.price)}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2 sm:gap-3">
+                  <Link
+                    to={`/products/${item._id}`}
+                    className="inline-flex items-center gap-1 rounded-full bg-forest px-3 py-1 text-[11px] font-bold text-white transition hover:bg-forest/90"
+                  >
+                    View item
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => remove(item._id)}
+                    className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-bold text-rose-600 transition hover:bg-rose-600 hover:text-white"
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
             </article>
           ))}
         </div>
       ) : (
-        <div className="rounded-2xl bg-cream p-8 text-center text-sm text-slate-500">
-          Save products as you explore to keep them close.
-          <Link to="/products" className="btn mt-4 block rounded-full border-0 bg-forest text-white">
-            Browse products
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-forest/15 bg-cream/70 px-6 py-12 text-center dark:border-slate-700 dark:bg-slate-800/50">
+          <div className="mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-rose-50 text-rose-500 shadow-xs dark:bg-rose-500/15 dark:text-rose-400">
+            <Heart size={26} />
+          </div>
+          <p className="text-base font-extrabold text-forest dark:text-white">No saved products yet</p>
+          <p className="mt-1 max-w-sm text-sm text-slate-500 dark:text-slate-400">
+            Save products as you explore to keep them close and compare offers anytime.
+          </p>
+          <Link
+            to="/products"
+            className="mt-5 inline-flex items-center justify-center gap-2 rounded-full bg-forest px-6 py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-forest/90 hover:shadow-lg dark:bg-lime dark:text-forest"
+          >
+            <ShoppingBag size={16} />
+            <span>Browse products</span>
           </Link>
         </div>
       )}
@@ -3900,37 +4233,37 @@ function FollowingPanel({ followShop, followService }) {
   const hasItems = displayedShops.length > 0 || displayedServices.length > 0;
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-4 sm:space-y-6">
       {/* Top Banner */}
-      <div className="rounded-3xl bg-white p-6 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-4">
+      <div className="rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-xs border border-slate-100 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
+          <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
             <Users size={14} className="text-emerald-600" />
             My Followed Businesses &amp; Services (আমার ফলো করা শপ ও সার্ভিস)
           </span>
-          <h2 className="text-2xl font-extrabold text-forest mt-1">Following List</h2>
+          <h2 className="text-lg sm:text-2xl font-extrabold text-forest mt-1">Following List</h2>
           <p className="text-xs text-slate-500 mt-1">
             Browse and stay updated with your favorite neighborhood shops and trusted service providers.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="rounded-2xl bg-emerald-50 px-4 py-2 text-emerald-900 border border-emerald-200/80 shadow-2xs flex items-center gap-2.5">
+          <div className="rounded-2xl bg-emerald-50 px-3.5 py-2 sm:px-4 text-emerald-900 border border-emerald-200/80 shadow-2xs flex items-center gap-2.5">
             <span className="text-lg">👥</span>
             <div>
               <span className="text-[10px] uppercase font-bold text-emerald-700 block">Total Following</span>
-              <span className="text-base font-extrabold text-forest">{totalCount} {totalCount === 1 ? "Item" : "Items"}</span>
+              <span className="text-sm sm:text-base font-extrabold text-forest">{totalCount} {totalCount === 1 ? "Item" : "Items"}</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={() => setFilter("all")}
-          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${filter === "all" ? "bg-forest text-white shadow-xs" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+          className={`rounded-xl px-3 py-1.5 sm:px-3.5 text-[11px] sm:text-xs font-bold transition ${filter === "all" ? "bg-forest text-white shadow-xs" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
             }`}
         >
           All ({totalCount})
@@ -3938,7 +4271,7 @@ function FollowingPanel({ followShop, followService }) {
         <button
           type="button"
           onClick={() => setFilter("shops")}
-          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition flex items-center gap-1.5 ${filter === "shops" ? "bg-emerald-700 text-white shadow-xs" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+          className={`rounded-xl px-3 py-1.5 sm:px-3.5 text-[11px] sm:text-xs font-bold transition flex items-center gap-1.5 ${filter === "shops" ? "bg-emerald-700 text-white shadow-xs" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
             }`}
         >
           <Store size={13} /> Followed Shops ({shops.length})
@@ -3946,7 +4279,7 @@ function FollowingPanel({ followShop, followService }) {
         <button
           type="button"
           onClick={() => setFilter("services")}
-          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition flex items-center gap-1.5 ${filter === "services" ? "bg-sky-700 text-white shadow-xs" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+          className={`rounded-xl px-3 py-1.5 sm:px-3.5 text-[11px] sm:text-xs font-bold transition flex items-center gap-1.5 ${filter === "services" ? "bg-sky-700 text-white shadow-xs" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
             }`}
         >
           <Wrench size={13} /> Followed Services ({services.length})
@@ -3955,11 +4288,11 @@ function FollowingPanel({ followShop, followService }) {
 
       {/* Grid of Followed Items */}
       {hasItems ? (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-3.5 sm:gap-4 sm:grid-cols-2">
           {displayedShops.map((shop) => (
             <article
               key={shop._id}
-              className="rounded-3xl bg-white p-5 shadow-xs border border-slate-100 flex flex-col justify-between hover:shadow-md transition"
+              className="min-w-0 rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5 shadow-xs border border-slate-100 flex flex-col justify-between hover:shadow-md transition"
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
@@ -4115,9 +4448,39 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
   const queryClient = useQueryClient();
   const [refundReasons, setRefundReasons] = useState({});
   const [statusFilter, setStatusFilter] = useState("all");
+  const [searchIdQuery, setSearchIdQuery] = useState("");
   const [editingBookingId, setEditingBookingId] = useState(null);
   const [bookingPriceInput, setBookingPriceInput] = useState("");
   const [savingBookingPrice, setSavingBookingPrice] = useState(false);
+
+  const [editingDeliveryOrderId, setEditingDeliveryOrderId] = useState(null);
+  const [deliveryChargeInput, setDeliveryChargeInput] = useState("");
+  const [deliveryRemarkInput, setDeliveryRemarkInput] = useState("");
+  const [savingDeliveryCharge, setSavingDeliveryCharge] = useState(false);
+
+  async function handleSaveDeliveryCharge(item) {
+    const val = Number(deliveryChargeInput);
+    if (!Number.isFinite(val) || val < 0 || val > 50000) {
+      toast.error("Please enter a valid delivery charge (0 - 50,000 BDT)");
+      return;
+    }
+    setSavingDeliveryCharge(true);
+    try {
+      await api.patch(`/orders/${item._id}/delivery-charge`, {
+        deliveryCharge: val,
+        deliveryChargeRemark: deliveryRemarkInput.trim(),
+      });
+      await queryClient.invalidateQueries({ queryKey: ["/orders"] });
+      toast.success(`Delivery charge updated to ${formatCurrency(val)}`);
+      setEditingDeliveryOrderId(null);
+      setDeliveryChargeInput("");
+      setDeliveryRemarkInput("");
+    } catch (err) {
+      toast.error(err.message || "Failed to update delivery charge");
+    } finally {
+      setSavingDeliveryCharge(false);
+    }
+  }
 
   async function handleSaveBookingPrice(item) {
     const val = Number(bookingPriceInput);
@@ -4139,7 +4502,6 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
     }
   }
 
-  if (query.isLoading) return <Loader />;
   const rawRows = query.data?.items || [];
 
   const sortedRows = useMemo(() => {
@@ -4193,17 +4555,63 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
   }, [sortedRows, type]);
 
   const rows = useMemo(() => {
-    if (statusFilter === "all") return sortedRows;
-    if (type === "bookings") {
-      if (statusFilter === "cancelled") return sortedRows.filter((b) => ["cancelled", "rejected"].includes(b.status));
-      return sortedRows.filter((b) => b.status === statusFilter);
+    let base = sortedRows;
+    if (statusFilter !== "all") {
+      if (type === "bookings") {
+        base =
+          statusFilter === "cancelled"
+            ? base.filter((b) => ["cancelled", "rejected"].includes(b.status))
+            : base.filter((b) => b.status === statusFilter);
+      } else if (type === "orders") {
+        base =
+          statusFilter === "active"
+            ? base.filter((o) =>
+                ["accepted", "preparing", "ready", "out_for_delivery"].includes(o.status)
+              )
+            : base.filter((o) => o.status === statusFilter);
+      }
     }
-    if (type === "orders") {
-      if (statusFilter === "active") return sortedRows.filter((o) => ["accepted", "preparing", "ready", "out_for_delivery"].includes(o.status));
-      return sortedRows.filter((o) => o.status === statusFilter);
-    }
-    return sortedRows;
-  }, [sortedRows, statusFilter, type]);
+    const q = searchIdQuery.trim().toLowerCase().replace(/^#/, "");
+    if (!q) return base;
+    return base.filter((item) => {
+      const fullId = String(item._id || "").toLowerCase();
+      const shortId = fullId.slice(-6);
+      const custName = String(item.customer?.name || "").toLowerCase();
+      const custUid = String(item.customer?.uid || "").toLowerCase();
+      const custPhone = String(item.customer?.phone || item.deliveryAddress?.phone || "").toLowerCase();
+      const custEmail = String(item.customer?.email || "").toLowerCase();
+      const shopName = String(item.shop?.name || "").toLowerCase();
+      const ownerName = String(item.shop?.owner?.name || "").toLowerCase();
+      const ownerUid = String(item.shop?.owner?.uid || "").toLowerCase();
+      const itemNames = Array.isArray(item.items)
+        ? item.items.map((l) => String(l.name || "").toLowerCase()).join(" ")
+        : String(item.service?.name || "").toLowerCase();
+      const trx = String(item.bkashTransactionId || item.bkashPaymentId || "").toLowerCase();
+      return (
+        fullId.includes(q) ||
+        shortId.includes(q) ||
+        custName.includes(q) ||
+        custUid.includes(q) ||
+        custPhone.includes(q) ||
+        custEmail.includes(q) ||
+        shopName.includes(q) ||
+        ownerName.includes(q) ||
+        ownerUid.includes(q) ||
+        itemNames.includes(q) ||
+        trx.includes(q)
+      );
+    });
+  }, [sortedRows, statusFilter, searchIdQuery, type]);
+
+  if (query.isLoading) return <Loader />;
+  if (query.isError) {
+    return (
+      <div role="alert" className="rounded-3xl border border-red-200 bg-red-50 p-6 text-sm text-red-700">
+        <p className="font-bold">Unable to load {title}</p>
+        <p className="mt-1">{query.error?.message || "Please refresh and try again."}</p>
+      </div>
+    );
+  }
 
   const transitions = (item) => {
     if (type === "orders") {
@@ -4229,8 +4637,18 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
     return [];
   };
 
-  function handlePrint(item) {
+  async function handlePrint(item) {
     if (type === "orders") {
+      try {
+        const { data } = await api.get(`/orders/${item._id}`);
+        if (data?.item) {
+          queryClient.invalidateQueries({ queryKey: ["/orders"] });
+          printOrderInvoice(data.item);
+          return;
+        }
+      } catch {
+        // fallback cleanly to latest loaded item
+      }
       printOrderInvoice(item);
     } else {
       printBookingVoucher(item);
@@ -4238,21 +4656,46 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
   }
 
   return (
-    <div className="rounded-3xl bg-white p-6 shadow-sm border border-slate-100">
-      <div className="flex items-center justify-between mb-5">
-        <div>
-          <h2 className="text-xl font-extrabold text-forest">{title}</h2>
+    <div className="min-w-0 overflow-hidden rounded-2xl sm:rounded-3xl bg-white p-3 sm:p-6 shadow-sm border border-slate-100">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4 sm:mb-5">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-extrabold text-forest">{title}</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            {type === "orders" ? "Manage and fulfill product orders from your customers" : "Manage appointments and service bookings"}
+            {type === "orders" ? "Search by Order ID or view and manage all product orders" : "Search by Booking ID or view and manage all service bookings"}
           </p>
         </div>
-        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
+        <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 sm:px-3 text-[11px] sm:text-xs font-bold text-slate-700">
           {rows.length} {type === "orders" ? "Orders" : "Bookings"}
         </span>
       </div>
 
+      {/* Order / Booking ID & Details Search Bar */}
+      <div className="mb-4 relative">
+        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input
+          type="text"
+          value={searchIdQuery}
+          onChange={(e) => setSearchIdQuery(e.target.value)}
+          placeholder={
+            type === "orders"
+              ? "Search by Order ID (#3E5A20 or full ID), Customer Name/UID/Phone, Shop Name, or Product..."
+              : "Search by Booking ID (#... or full ID), Customer Name/UID/Phone, Shop Name, or Service..."
+          }
+          className="w-full rounded-2xl border border-slate-200 bg-slate-50 pl-10 pr-9 py-2.5 text-xs sm:text-sm font-medium focus:border-forest focus:bg-white focus:outline-none"
+        />
+        {searchIdQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchIdQuery("")}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+          >
+            <X size={14} />
+          </button>
+        )}
+      </div>
+
       {filterTabs.length > 0 && (
-        <div className="mb-5 flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3">
+        <div className="mb-4 sm:mb-5 flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3">
           {filterTabs.map((tab) => {
             const isActive = statusFilter === tab.id;
             return (
@@ -4292,8 +4735,17 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
             const customerInitials = (customerObj?.name || "Customer").split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase();
 
             const isOrder = type === "orders";
-            const deliveryFee = isOrder ? Number(item.deliveryCharge || (item.fulfillment === "delivery" ? 70 : 0)) : 0;
-            const grandTotal = isOrder ? Number(item.total || (Number(item.subtotal || 0) + deliveryFee)) : Number(item.price || 0);
+            const isDelivery = isOrder && item.fulfillment === "delivery";
+            const isDeliveryPending =
+              isDelivery &&
+              (item.deliveryChargeStatus === "pending" ||
+                (!item.deliveryChargeStatus && Number(item.deliveryCharge || 0) === 0));
+            const deliveryFee = isDelivery && !isDeliveryPending ? Number(item.deliveryCharge || 0) : 0;
+            const grandTotal = isOrder
+              ? isDeliveryPending
+                ? Number(item.subtotal || 0)
+                : Number(item.total ?? Number(item.subtotal || 0) + deliveryFee)
+              : Number(item.price || 0);
 
             const deliveryAddressStr = item.deliveryAddress
               ? [
@@ -4311,29 +4763,37 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
             return (
               <div
                 key={item._id}
-                className={`rounded-2xl border bg-white p-5 shadow-2xs transition ${item.status === "pending" || item.status === "placed"
+                className={`min-w-0 overflow-hidden rounded-2xl border bg-white p-3 sm:p-5 shadow-2xs transition ${item.status === "pending" || item.status === "placed"
                   ? "border-amber-300 ring-1 ring-amber-400/20 bg-gradient-to-r from-amber-50/20 to-white"
                   : "border-slate-200/80 hover:border-forest/30"
                   }`}
               >
                 {/* Header Row: ID, Shop, Date, Status */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-slate-500">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5 sm:gap-3 sm:pb-3">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                    <span className="font-mono text-xs font-extrabold text-forest bg-lime/30 px-2 py-0.5 rounded-md">
                       #{item._id?.slice(-6).toUpperCase()}
                     </span>
-                    <span className="font-semibold text-forest text-sm">
+                    <span className="hidden sm:inline font-mono text-[10px] text-slate-400" title="Full ID">
+                      ({item._id})
+                    </span>
+                    <span className="font-semibold text-forest text-xs sm:text-sm truncate">
                       {item.shop?.name || (isOrder ? "Product Shop" : "Service Shop")}
                     </span>
+                    {item.shop?.owner?.name && user.role === "admin" && (
+                      <span className="text-[11px] text-slate-500">
+                        (Owner: {item.shop.owner.name}{item.shop.owner.uid ? ` · ${item.shop.owner.uid}` : ""})
+                      </span>
+                    )}
                     <span className="text-slate-300">·</span>
-                    <span className="flex items-center gap-1 text-xs text-slate-500">
-                      <Clock size={12} />
+                    <span className="flex items-center gap-1 text-[11px] sm:text-xs text-slate-500">
+                      <Clock size={12} className="shrink-0" />
                       {new Date(item.createdAt || item.scheduledAt).toLocaleString()}
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`rounded-md px-2.5 py-0.5 text-xs font-bold capitalize ${item.status === "completed" ? "bg-emerald-100 text-emerald-800" :
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <span className={`rounded-md px-2 py-0.5 sm:px-2.5 text-[11px] sm:text-xs font-bold capitalize ${item.status === "completed" ? "bg-emerald-100 text-emerald-800" :
                       item.status === "cancelled" || item.status === "rejected" ? "bg-red-100 text-red-800" :
                         item.status === "preparing" || item.status === "out_for_delivery" ? "bg-blue-100 text-blue-800" :
                           "bg-amber-100 text-amber-800"
@@ -4343,10 +4803,10 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
 
                     {isOrder && (
                       <>
-                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 capitalize">
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] sm:text-xs font-semibold text-slate-700 capitalize">
                           {item.fulfillment === "delivery" ? "🚚 Delivery" : "🏪 Pickup"}
                         </span>
-                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 uppercase">
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] sm:text-xs font-semibold text-slate-700 uppercase">
                           {item.paymentMethod === "bkash" ? `bKash (${item.paymentStatus})` : "COD"}
                         </span>
                       </>
@@ -4355,11 +4815,11 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
                 </div>
 
                 {/* Middle Section: Customer Details & Items Details */}
-                <div className="grid gap-4 py-4 md:grid-cols-2">
+                <div className="grid min-w-0 gap-3 sm:gap-4 py-3 sm:py-4 md:grid-cols-2">
                   {/* Left Column: Customer Profile & Delivery Location */}
-                  <div className="rounded-xl bg-slate-50/70 p-3.5 border border-slate-100 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="min-w-0 overflow-hidden rounded-xl bg-slate-50/70 p-2.5 sm:p-3.5 border border-slate-100 space-y-2 sm:space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
                         Customer Details (কাস্টমার তথ্য)
                       </span>
 
@@ -4368,35 +4828,42 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
                         <Link
                           to={`/messages?with=${customerObj._id}`}
                           title={`Chat with ${customerObj.name || "customer"} in Inbox`}
-                          className="btn btn-xs rounded-xl border border-forest/30 bg-white text-forest hover:bg-forest hover:text-white flex items-center gap-1 shadow-2xs transition"
+                          className="btn btn-xs shrink-0 rounded-xl border border-forest/30 bg-white text-forest hover:bg-forest hover:text-white flex items-center gap-1 shadow-2xs transition"
                         >
-                          <Mail size={13} />
+                          <Mail size={12} />
                           <span>Inbox</span>
                         </Link>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-3">
-                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-forest text-sm font-bold text-white">
+                    <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                      <div className="grid h-9 w-9 sm:h-10 sm:w-10 shrink-0 place-items-center rounded-xl bg-forest text-xs sm:text-sm font-bold text-white">
                         {customerInitials}
                       </div>
-                      <div className="min-w-0">
-                        <p className="font-bold text-forest text-sm truncate">{customerObj?.name || "Customer"}</p>
-                        <p className="text-xs text-slate-500 truncate">{customerObj?.email}</p>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-bold text-forest text-sm truncate">{customerObj?.name || "Customer"}</p>
+                          {customerObj?.uid && (
+                            <span className="rounded bg-slate-200 px-1.5 py-0.2 font-mono text-[10px] font-bold text-slate-700">
+                              {customerObj.uid}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 break-all sm:truncate">{customerObj?.email}</p>
                       </div>
                     </div>
 
                     <div className="space-y-1 text-xs text-slate-600 pt-1 border-t border-slate-200/50">
                       {deliveryContactPhone && (
-                        <p className="flex items-center gap-1.5 font-medium text-slate-800">
-                          <Phone size={12} className="text-forest" />
+                        <p className="flex items-center gap-1.5 font-medium text-slate-800 break-all">
+                          <Phone size={12} className="shrink-0 text-forest" />
                           <span>Contact: <strong>{deliveryContactPhone}</strong></span>
                         </p>
                       )}
 
-                      <p className="flex items-start gap-1.5">
+                      <p className="flex items-start gap-1.5 break-words">
                         <MapPin size={12} className="text-forest mt-0.5 shrink-0" />
-                        <span>
+                        <span className="min-w-0 break-words">
                           <strong className="text-slate-800">
                             {isOrder ? "Delivery Destination:" : "Customer Location:"}
                           </strong>{" "}
@@ -4405,13 +4872,16 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
                       </p>
 
                       {isOrder && item.fulfillment === "delivery" && (
-                        <div className="mt-1 flex items-center gap-2">
-                          <span className="rounded bg-emerald-100/70 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                            {item.deliveryZone === "inside_dhaka" ? "ঢাকা মেট্রো (Inside Dhaka · ৳70)" :
-                              item.deliveryZone === "dhaka_suburbs" ? "ঢাকার কাছাকাছি (Suburbs · ৳100)" :
-                                item.deliveryZone === "outside_dhaka" ? "ঢাকার বাইরে (Outside Dhaka · ৳150)" :
-                                  "Delivery Zone"}
-                          </span>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          {isDeliveryPending ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
+                              <Clock size={10} /> Delivery Charge Pending (শপ ওনার নির্ধারণ করবেন)
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/80 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                              🚚 Delivery Charge: {deliveryFee === 0 ? "Free" : formatCurrency(deliveryFee)}
+                            </span>
+                          )}
                         </div>
                       )}
 
@@ -4424,7 +4894,7 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
                   </div>
 
                   {/* Right Column: Ordered Items or Service Booked */}
-                  <div className="rounded-xl bg-slate-50/70 p-3.5 border border-slate-100 space-y-2">
+                  <div className="min-w-0 overflow-hidden rounded-xl bg-slate-50/70 p-2.5 sm:p-3.5 border border-slate-100 space-y-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
                       {isOrder ? "Products Ordered (অর্ডারকৃত পণ্য)" : "Service Appointment (বুকিং সেবা)"}
                     </span>
@@ -4440,21 +4910,175 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
                           </div>
                         ))}
 
-                        <div className="border-t border-slate-200/60 pt-2 space-y-1 text-xs">
+                        <div className="border-t border-slate-200/60 pt-2 space-y-1.5 text-xs">
                           <div className="flex justify-between text-slate-500">
                             <span>Subtotal</span>
                             <span>{formatCurrency(item.subtotal)}</span>
                           </div>
                           {item.fulfillment === "delivery" && (
-                            <div className="flex justify-between text-slate-500">
-                              <span>Delivery Fee</span>
-                              <span className="text-emerald-700 font-semibold">+{formatCurrency(deliveryFee)}</span>
+                            <div className="flex justify-between items-center text-slate-500">
+                              <span>Delivery Charge</span>
+                              {isDeliveryPending ? (
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                                  Pending
+                                </span>
+                              ) : (
+                                <span className="text-emerald-700 font-bold">
+                                  {deliveryFee === 0 ? "Free (BDT 0)" : `+${formatCurrency(deliveryFee)}`}
+                                </span>
+                              )}
                             </div>
                           )}
                           <div className="flex justify-between pt-1 font-extrabold text-forest text-sm border-t border-slate-200/50">
                             <span>Total Payable</span>
-                            <span className="text-emerald-700">{formatCurrency(grandTotal)}</span>
+                            <div className="text-right">
+                              <span className="text-emerald-700">{formatCurrency(grandTotal)}</span>
+                              {isDeliveryPending && (
+                                <span className="block text-[10px] font-semibold text-amber-700">
+                                  + Pending delivery charge
+                                </span>
+                              )}
+                            </div>
                           </div>
+
+                          {/* Remark notice visible to both Customer & Owner when set */}
+                          {!isDeliveryPending && item.deliveryChargeRemark && (
+                            <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/80 p-2.5 text-[11px] text-amber-950">
+                              <strong className="block text-[10px] uppercase tracking-wider text-amber-800">
+                                Delivery Charge Remark (চার্জের কারণ):
+                              </strong>
+                              <p className="mt-0.5">{item.deliveryChargeRemark}</p>
+                            </div>
+                          )}
+
+                          {/* Owner Delivery Charge & Remark Editor (Set or Update based on Customer Location & Product) */}
+                          {(user.role === "owner" || user.role === "admin") &&
+                            isDelivery &&
+                            !["completed", "cancelled"].includes(item.status) && (
+                              <div className="pt-2 border-t border-slate-200/60">
+                                {editingDeliveryOrderId === item._id ? (
+                                  <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3 space-y-2.5">
+                                    <div>
+                                      <label className="block text-[11px] font-extrabold text-amber-950">
+                                        Set Delivery Charge by Location &amp; Product (ডেলিভারি চার্জ):
+                                      </label>
+                                      <p className="text-[10px] text-slate-600 mt-0.5">
+                                        Customer location: <strong>{deliveryAddressStr}</strong>
+                                      </p>
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {[0, 50, 70, 100, 120, 150, 200].map((preset) => (
+                                        <button
+                                          key={preset}
+                                          type="button"
+                                          onClick={() => setDeliveryChargeInput(String(preset))}
+                                          className={`rounded-lg px-2 py-1 text-[10px] font-bold border transition ${
+                                            Number(deliveryChargeInput) === preset
+                                              ? "bg-forest text-white border-forest"
+                                              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                                          }`}
+                                        >
+                                          {preset === 0 ? "Free (৳0)" : `৳${preset}`}
+                                        </button>
+                                      ))}
+                                    </div>
+
+                                    <div className="relative">
+                                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500">৳</span>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="5"
+                                        value={deliveryChargeInput}
+                                        onChange={(e) => setDeliveryChargeInput(e.target.value)}
+                                        placeholder="Enter delivery charge (e.g. 80)"
+                                        className="input input-bordered input-xs w-full pl-6 bg-white font-bold text-forest"
+                                        autoFocus
+                                      />
+                                    </div>
+
+                                    <div>
+                                      <label className="block text-[10px] font-bold text-amber-900 mb-1">
+                                        Remark / Reason (যদি চার্জ বেশি হয় বা বিশেষ কারণ থাকে লিখে দিন):
+                                      </label>
+                                      <div className="flex flex-wrap gap-1 mb-1.5">
+                                        {[
+                                          "দূরত্ব বেশি (Long distance)",
+                                          "ভারী/বড় পণ্য (Heavy/oversized item)",
+                                          "বিশেষ সেফটি প্যাকেজিং",
+                                          "ফ্রি ডেলিভারি অফার",
+                                        ].map((quickRemark) => (
+                                          <button
+                                            key={quickRemark}
+                                            type="button"
+                                            onClick={() => setDeliveryRemarkInput(quickRemark)}
+                                            className="rounded-md bg-white/90 px-2 py-0.5 text-[10px] font-medium text-slate-700 border border-amber-200/80 hover:bg-amber-100"
+                                          >
+                                            + {quickRemark}
+                                          </button>
+                                        ))}
+                                      </div>
+                                      <textarea
+                                        rows={2}
+                                        maxLength={400}
+                                        value={deliveryRemarkInput}
+                                        onChange={(e) => setDeliveryRemarkInput(e.target.value)}
+                                        placeholder="Example: দূরত্ব বেশি হওয়ায় বা ভারী প্রোডাক্ট হওয়ায় কুরিয়ার চার্জ বেশি।"
+                                        className="textarea textarea-bordered textarea-xs w-full bg-white text-xs text-slate-800"
+                                      />
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        disabled={savingDeliveryCharge}
+                                        onClick={() => handleSaveDeliveryCharge(item)}
+                                        className="btn btn-xs rounded-lg border-0 bg-forest text-white hover:bg-forest/90 font-bold"
+                                      >
+                                        {savingDeliveryCharge ? "Saving..." : "Save Charge & Remark"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingDeliveryOrderId(null);
+                                          setDeliveryChargeInput("");
+                                          setDeliveryRemarkInput("");
+                                        }}
+                                        className="btn btn-xs btn-ghost text-slate-500"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <span className="text-[11px] text-slate-500">
+                                      {isDeliveryPending
+                                        ? "Customer awaiting delivery charge:"
+                                        : "Update charge or remark anytime:"}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingDeliveryOrderId(item._id);
+                                        setDeliveryChargeInput(isDeliveryPending ? "" : String(deliveryFee));
+                                        setDeliveryRemarkInput(item.deliveryChargeRemark || "");
+                                      }}
+                                      className={`btn btn-xs rounded-lg font-bold text-[11px] shadow-2xs ${
+                                        isDeliveryPending
+                                          ? "border-0 bg-forest text-white hover:bg-forest/90"
+                                          : "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                                      }`}
+                                    >
+                                      {isDeliveryPending
+                                        ? "➕ Add Delivery Charge"
+                                        : "✏️ Update Charge / Remark"}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                         </div>
                       </div>
                     ) : (
@@ -4632,8 +5256,7 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
           })}
         </div>
       ) : (
-        <div className="rounded-2xl bg-cream/70 p-8 text-center text-sm text-slate-500">
-          Nothing to show here yet. Explore LocalSphere to get started.
+        <div className="rounded-2xl bg-cream/70 p-5 sm:p-8 text-center text-xs sm:text-sm text-slate-500">
           {statusFilter !== "all" ? (
             <div>
               <p>No {statusFilter.replaceAll("_", " ")} {type === "orders" ? "orders" : "bookings"} found.</p>
@@ -4660,19 +5283,13 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
   const [proTab, setProTab] = useState("subscription"); // 'subscription' | 'ads'
   const [billingCycle, setBillingCycle] = useState("monthly"); // 'monthly' | 'yearly'
 
-  // Modal checkout state
+  // Modal checkout state (shared cleanly by Subscription upgrade & Ad Campaign launch)
   const [checkoutPlan, setCheckoutPlan] = useState(null);
-  const [mfsProvider, setMfsProvider] = useState("bkash"); // 'bkash' | 'nagad'
+  const [checkoutCampaign, setCheckoutCampaign] = useState(null);
+  const [mfsProvider, setMfsProvider] = useState("bkash"); // 'bkash' | 'nagad' | 'rocket'
   const [mfsNumber, setMfsNumber] = useState("");
   const [trxId, setTrxId] = useState("");
   const [isPaying, setIsPaying] = useState(false);
-
-  // Ad wallet credits
-  const [adCredits, setAdCredits] = useState(() => {
-    return parseInt(localStorage.getItem("ls_ad_credits") || "750", 10);
-  });
-  const [rechargeModalOpen, setRechargeModalOpen] = useState(false);
-  const [rechargeAmount, setRechargeAmount] = useState(500);
 
   // Campaign creation state
   const [showCreateCampaign, setShowCreateCampaign] = useState(false);
@@ -4748,6 +5365,19 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
     loadBackendCampaigns();
     return () => { isMounted = false; };
   }, [ownerId]);
+
+  // Aggregated live campaign performance metrics across all owner campaigns
+  const adTotals = (campaigns || []).reduce(
+    (acc, c) => {
+      acc.views += Number(c.impressions || 0);
+      acc.clicks += Number(c.clicks || 0);
+      acc.likes += Number(c.likes || 0);
+      acc.shares += Number(c.shares || 0);
+      return acc;
+    },
+    { views: 0, clicks: 0, likes: 0, shares: 0 }
+  );
+  const adCtr = adTotals.views > 0 ? ((adTotals.clicks / adTotals.views) * 100).toFixed(1) : "0.0";
 
   // Subscription plans definitions
   const plans = [
@@ -4826,13 +5456,13 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
     },
   ];
 
-  const handleStartUpgrade = (plan) => {
-    if (plan.id === currentPlanId) {
+  const handleStartUpgrade = (plan, { allowRenew = false } = {}) => {
+    if (plan.id === currentPlanId && !allowRenew) {
       toast("আপনি ইতিমধ্যে এই প্ল্যানে আছেন!");
       return;
     }
     setCheckoutPlan(plan);
-    setMfsNumber("");
+    setMfsNumber(user?.phone || "");
     setTrxId("");
   };
 
@@ -4843,30 +5473,37 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
     }
     setIsPaying(true);
     setTimeout(async () => {
-      setIsPaying(false);
-      setCurrentPlanId(checkoutPlan.id);
-      if (ownerId) {
-        localStorage.setItem(`ls_subscription_plan_${ownerId}`, checkoutPlan.id);
-        localStorage.setItem(`ls_verified_owner_${ownerId}`, "true");
-      }
-      localStorage.removeItem("ls_subscription_plan");
-
-      // Persist subscription plan and verified status to server database
+      const amount = billingCycle === "yearly" ? checkoutPlan.yearlyPrice : checkoutPlan.monthlyPrice;
+      // Persist subscription plan, verified status, and payment history to server database
       try {
-        await api.put("/users/subscription", { plan: checkoutPlan.id });
+        await api.put("/users/subscription", {
+          plan: checkoutPlan.id,
+          billingCycle,
+          amount,
+          paymentMethod: mfsProvider,
+          paymentNumber: mfsNumber,
+          transactionId: trxId.trim(),
+        });
+        setCurrentPlanId(checkoutPlan.id);
+        if (ownerId) {
+          localStorage.setItem(`ls_subscription_plan_${ownerId}`, checkoutPlan.id);
+          localStorage.setItem(`ls_verified_owner_${ownerId}`, "true");
+        }
+        localStorage.removeItem("ls_subscription_plan");
         if (typeof refreshUser === "function") {
           await refreshUser();
         }
+        toast.success(
+          `🎉 অভিনন্দন! আপনার শপ সফলভাবে ${checkoutPlan.name} সাবস্ক্রিপশনে আপগ্রেড হয়েছে! সকল শপ ও প্রোডাক্টে ভেরিফাইড ব্যাজ চালু হয়েছে।`,
+          { duration: 5000 }
+        );
+        setCheckoutPlan(null);
       } catch (e) {
-        console.warn("Could not sync subscription to server:", e);
+        toast.error(e.message || "সাবস্ক্রিপশন আপডেট করা যায়নি। আবার চেষ্টা করুন।");
+      } finally {
+        setIsPaying(false);
       }
-
-      toast.success(
-        `🎉 অভিনন্দন! আপনার শপ সফলভাবে ${checkoutPlan.name} সাবস্ক্রিপশনে আপগ্রেড হয়েছে! সকল শপ ও প্রোডাক্টে ভেরিফাইড ব্যাজ চালু হয়েছে।`,
-        { duration: 5000 }
-      );
-      setCheckoutPlan(null);
-    }, 1200);
+    }, 800);
   };
 
   const handleCancelSubscription = async () => {
@@ -4948,16 +5585,13 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       setCampVideoUrl(uploadedUrl);
       toast.success("ভিডিও সফলভাবে আপলোড হয়েছে!", { id: toastId });
     } catch (err) {
-      // In case offline or sandbox preview fallback:
-      const localUrl = URL.createObjectURL(file);
-      setCampVideoUrl(localUrl);
-      toast.success("ভিডিও প্রিভিউ লোড হয়েছে!", { id: toastId });
+      toast.error(err?.message || "ভিডিও আপলোড করা যায়নি, আবার চেষ্টা করুন", { id: toastId });
     } finally {
       setIsUploadingVideo(false);
     }
   };
 
-  const handleLaunchCampaign = async (e) => {
+  const handleLaunchCampaign = (e) => {
     e.preventDefault();
     if (!campName.trim()) {
       toast.error("অনুগ্রহ করে একটি ক্যাম্পেইনের নাম দিন");
@@ -4977,12 +5611,12 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       return p;
     });
 
-    const newCamp = {
-      id: "camp-" + Date.now(),
-      name: campName.trim(),
-      targetTitle,
+    const totalCost = Math.max(0, Number(campBudget) * Number(campDays));
+
+    setCheckoutCampaign({
+      title: campName.trim(),
+      target: targetTitle,
       targetId: shops[0]?._id || "shop-main",
-      ownerId: user?._id || "owner",
       shopLogo: shops[0]?.logo || "",
       placements: campPlacements,
       placement: campPlacements[0],
@@ -4995,51 +5629,102 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       paidDays: Number(campDays),
       bonusDays: planExtraDays,
       days: totalCampaignDays,
-      status: "active",
-      impressions: 0,
-      clicks: 0,
-      likes: 0,
-      shares: 0,
-      spent: 0,
-      createdAt: "Just now",
-    };
+      shopId: shops[0]?._id,
+      totalAmount: totalCost,
+    });
+    setMfsNumber(user?.phone || "");
+    setTrxId("");
+  };
 
-    // Save to backend server API so all browsers and visitors immediately see this campaign
-    try {
-      const res = await api.post("/campaigns", {
-        title: campName.trim(),
-        target: targetTitle,
-        targetArea: campTargetArea || "সকল এলাকা",
-        radius: campRadius,
-        dailyBudget: Number(campBudget),
-        paidDays: Number(campDays),
-        bonusDays: planExtraDays,
-        days: totalCampaignDays,
-        placements: campPlacements,
-        placementLabel: placementLabels.join(" + "),
-        videoUrl: campVideoUrl || "",
-        caption: campCaption.trim() || "",
-        shopId: shops[0]?._id,
-      });
-      if (res.data?.campaign) {
-        newCamp.id = res.data.campaign.id || String(res.data.campaign._id);
-      }
-    } catch (err) {
-      console.warn("Could not save campaign to server, saved locally:", err);
+  const handleConfirmCampaignPayment = () => {
+    if (!checkoutCampaign) return;
+    if (!mfsNumber || mfsNumber.length < 11) {
+      toast.error("অনুগ্রহ করে একটি সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন");
+      return;
     }
+    setIsPaying(true);
+    setTimeout(async () => {
+      try {
+        const res = await api.post("/campaigns", {
+          title: checkoutCampaign.title,
+          target: checkoutCampaign.target,
+          targetArea: checkoutCampaign.targetArea,
+          radius: checkoutCampaign.radius,
+          dailyBudget: checkoutCampaign.dailyBudget,
+          paidDays: checkoutCampaign.paidDays,
+          bonusDays: checkoutCampaign.bonusDays,
+          days: checkoutCampaign.days,
+          placements: checkoutCampaign.placements,
+          placementLabel: checkoutCampaign.placementLabel,
+          videoUrl: checkoutCampaign.videoUrl,
+          caption: checkoutCampaign.caption,
+          shopId: checkoutCampaign.shopId,
+          paymentAmount: checkoutCampaign.totalAmount,
+          paymentMethod: mfsProvider,
+          paymentNumber: mfsNumber,
+          transactionId: trxId.trim(),
+        });
 
-    setCampaigns((prev) => [newCamp, ...prev]);
-    setShowCreateCampaign(false);
-    setCampName("");
-    setCampVideoFile(null);
-    setCampVideoUrl("");
-    setCampCaption("");
-    toast.success(
-      `🚀 অ্যাড ক্যাম্পেইন সফলভাবে চালু হয়েছে! মোট ${totalCampaignDays} দিন (${campDays} দিন + ${planExtraDays} দিন ফ্রি বোনাস) প্রদর্শিত হবে।`
-    );
+        const serverCamp = res.data?.campaign;
+        const createdCamp = {
+          id: serverCamp?.id || String(serverCamp?._id || `camp-${Date.now()}`),
+          name: checkoutCampaign.title,
+          title: checkoutCampaign.title,
+          targetTitle: checkoutCampaign.target,
+          target: checkoutCampaign.target,
+          targetId: checkoutCampaign.targetId,
+          ownerId: user?._id || "owner",
+          shopLogo: checkoutCampaign.shopLogo,
+          placements: checkoutCampaign.placements,
+          placement: checkoutCampaign.placement,
+          placementLabel: checkoutCampaign.placementLabel,
+          targetArea: checkoutCampaign.targetArea,
+          videoUrl: checkoutCampaign.videoUrl,
+          caption: checkoutCampaign.caption,
+          radius: checkoutCampaign.radius,
+          dailyBudget: checkoutCampaign.dailyBudget,
+          paidDays: checkoutCampaign.paidDays,
+          bonusDays: checkoutCampaign.bonusDays,
+          days: checkoutCampaign.days,
+          paymentAmount: serverCamp?.paymentAmount ?? checkoutCampaign.totalAmount,
+          paymentMethod: serverCamp?.paymentMethod || mfsProvider,
+          paymentNumber: serverCamp?.paymentNumber || mfsNumber,
+          transactionId: serverCamp?.transactionId || trxId.trim(),
+          paidAt: serverCamp?.paidAt || new Date().toISOString(),
+          status: serverCamp?.status || "pending",
+          impressions: 0,
+          clicks: 0,
+          likes: 0,
+          shares: 0,
+          spent: 0,
+          createdAt: serverCamp?.createdAt || new Date().toISOString(),
+        };
+
+        setCampaigns((prev) => [createdCamp, ...prev]);
+        setCheckoutCampaign(null);
+        setShowCreateCampaign(false);
+        setCampName("");
+        setCampVideoFile(null);
+        setCampVideoUrl("");
+        setCampCaption("");
+        toast.success(
+          `⏳ পেমেন্ট সফল (৳${checkoutCampaign.totalAmount}) ও অ্যাড ক্যাম্পেইন সাবমিট হয়েছে (${checkoutCampaign.days} দিন)! অ্যাডমিন রিভিউয়ের পর মার্কেটপ্লেসে প্রদর্শিত হবে।`,
+          { duration: 5000 }
+        );
+      } catch (err) {
+        toast.error(err?.message || "অ্যাড পেমেন্ট বা ক্যাম্পেইন সাবমিট করা যায়নি। আবার চেষ্টা করুন।");
+      } finally {
+        setIsPaying(false);
+      }
+    }, 800);
   };
 
   const handleToggleStatus = async (id) => {
+    const currentCamp = campaigns.find((c) => c.id === id);
+    if (currentCamp && ["pending", "banned", "rejected"].includes(currentCamp.status)) {
+      toast.error("This campaign is under review or restricted by admin.");
+      return;
+    }
     setCampaigns((prev) =>
       prev.map((c) =>
         c.id === id ? { ...c, status: c.status === "active" ? "paused" : "active" } : c
@@ -5116,49 +5801,49 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
   const currentPlanObj = plans.find((p) => p.id === currentPlanId) || plans[0];
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 sm:space-y-8">
       {/* Top Banner with Glow and Sub-tab Switcher */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-forest to-slate-900 p-6 text-white shadow-xl sm:p-8">
+      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-slate-900 via-forest to-slate-900 p-4 sm:p-8 text-white shadow-xl">
         <span className="pointer-events-none absolute -right-16 -top-16 h-72 w-72 rounded-full bg-amber-500/15 blur-3xl" />
         <span className="pointer-events-none absolute -bottom-16 -left-16 h-72 w-72 rounded-full bg-emerald-500/20 blur-3xl" />
 
-        <div className="relative z-10 flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative z-10 flex flex-col gap-4 sm:gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-xs font-bold text-amber-300 backdrop-blur-md">
-              <Sparkles size={14} className="text-amber-400" />
+            <div className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full bg-white/10 px-2.5 py-1 sm:px-3.5 text-[11px] sm:text-xs font-bold text-amber-300 backdrop-blur-md">
+              <Sparkles size={13} className="text-amber-400" />
               <span>LocalSphere Pro Growth Suite</span>
               <span className="rounded-full bg-amber-400 px-1.5 py-0.2 text-[9px] font-black text-slate-900">PRO ⚡</span>
             </div>
-            <h2 className="mt-3 text-2xl font-black tracking-tight text-white sm:text-3xl">
+            <h2 className="mt-2.5 sm:mt-3 text-xl sm:text-3xl font-black tracking-tight text-white">
               Pro Mode: Grow Your Local Business
             </h2>
-            <p className="mt-1 text-sm text-slate-300">
+            <p className="mt-1 text-xs sm:text-sm text-slate-300">
               সাবস্ক্রিপশন প্যাকেজ আপগ্রেড করুন এবং হাইপার-লোকাল অ্যাড ক্যাম্পেইন চালিয়ে হাজারো কাস্টমার আকর্ষণ করুন।
             </p>
           </div>
 
           {/* Sub-tab Pills Switcher */}
-          <div className="flex shrink-0 items-center rounded-2xl bg-white/10 p-1.5 backdrop-blur-md">
+          <div className="flex flex-wrap sm:flex-nowrap shrink-0 items-center gap-1 rounded-2xl bg-white/10 p-1 sm:p-1.5 backdrop-blur-md">
             <button
               type="button"
               onClick={() => setProTab("subscription")}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition-all duration-200 ${proTab === "subscription"
+              className={`flex flex-1 sm:flex-initial items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-3 py-2 sm:px-4 sm:py-2.5 text-[11px] sm:text-xs font-extrabold transition-all duration-200 ${proTab === "subscription"
                   ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/30"
                   : "text-slate-300 hover:text-white"
                 }`}
             >
-              <Crown size={15} />
+              <Crown size={14} />
               <span>সাবস্ক্রিপশন (Subscription)</span>
             </button>
             <button
               type="button"
               onClick={() => setProTab("ads")}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition-all duration-200 ${proTab === "ads"
+              className={`flex flex-1 sm:flex-initial items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-3 py-2 sm:px-4 sm:py-2.5 text-[11px] sm:text-xs font-extrabold transition-all duration-200 ${proTab === "ads"
                   ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/30"
                   : "text-slate-300 hover:text-white"
                 }`}
             >
-              <Megaphone size={15} />
+              <Megaphone size={14} />
               <span>রান অ্যাডস (Run Ads)</span>
             </button>
           </div>
@@ -5307,15 +5992,26 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                   </div>
 
                   {/* CTA button */}
-                  <div className="mt-6">
+                  <div className="mt-6 space-y-2">
                     {isCurrent ? (
-                      <button
-                        type="button"
-                        disabled
-                        className="btn w-full rounded-2xl border border-emerald-500/30 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 font-bold"
-                      >
-                        ✓ রানিং প্ল্যান (Active)
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled
+                          className="btn w-full rounded-2xl border border-emerald-500/30 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 font-bold"
+                        >
+                          ✓ রানিং প্ল্যান (Active)
+                        </button>
+                        {p.id !== "starter" && (
+                          <button
+                            type="button"
+                            onClick={() => handleStartUpgrade(p, { allowRenew: true })}
+                            className="btn btn-sm btn-ghost w-full rounded-2xl text-xs font-bold text-forest dark:text-lime"
+                          >
+                            প্যাকেজ রিনিউ / পেমেন্ট করুন (Renew Plan)
+                          </button>
+                        )}
+                      </>
                     ) : (
                       <button
                         type="button"
@@ -5381,62 +6077,53 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       {/* ===================== 2. RUN ADS SUB-TAB ===================== */}
       {proTab === "ads" && (
         <div className="space-y-8 animate-fadeIn">
-          {/* Quick Metrics Cards */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+          {/* Quick Metrics Cards: Live Views, Clicks, Likes, Shares */}
+          <div data-testid="owner-ads-kpi-cards" className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Ad Reach</p>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Views</p>
                 <span className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
                   <Eye size={16} />
                 </span>
               </div>
-              <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">14,290</p>
+              <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">{adTotals.views.toLocaleString()}</p>
               <div className="mt-1 flex items-center gap-1 text-xs font-semibold text-emerald-600">
                 <TrendingUp size={13} />
-                <span>+24.8% this week</span>
+                <span>Across {campaigns.length} campaign(s)</span>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Ad Clicks</p>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Clicks</p>
                 <span className="grid h-8 w-8 place-items-center rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400">
                   <ArrowUpRight size={16} />
                 </span>
               </div>
-              <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">1,420</p>
-              <p className="mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400">Avg. CTR 9.9%</p>
+              <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">{adTotals.clicks.toLocaleString()}</p>
+              <p className="mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400">Avg. CTR {adCtr}%</p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Direct Inquiries</p>
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Likes</p>
+                <span className="grid h-8 w-8 place-items-center rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                  <Heart size={16} />
+                </span>
+              </div>
+              <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">{adTotals.likes.toLocaleString()}</p>
+              <p className="mt-1 text-xs font-semibold text-rose-600 dark:text-rose-400">Reactions &amp; likes</p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Shares</p>
                 <span className="grid h-8 w-8 place-items-center rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400">
-                  <MessageSquare size={16} />
+                  <Share2 size={16} />
                 </span>
               </div>
-              <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">184</p>
-              <p className="mt-1 text-xs font-semibold text-purple-600">12.9% Conversion</p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Ad Wallet Credits</p>
-                <span className="grid h-8 w-8 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                  <CircleDollarSign size={16} />
-                </span>
-              </div>
-              <div className="mt-3 flex items-baseline justify-between">
-                <p className="text-2xl font-black text-slate-900 dark:text-white">৳{adCredits}</p>
-                <button
-                  type="button"
-                  onClick={() => setRechargeModalOpen(true)}
-                  className="rounded-full bg-forest px-2.5 py-1 text-[11px] font-bold text-white hover:bg-forest/90"
-                >
-                  + Recharge
-                </button>
-              </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Available ad budget</p>
+              <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">{adTotals.shares.toLocaleString()}</p>
+              <p className="mt-1 text-xs font-semibold text-purple-600 dark:text-purple-400">Total campaign shares</p>
             </div>
           </div>
 
@@ -5707,7 +6394,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                         />
                       </div>
                       <div className="rounded-xl bg-white/80 p-2.5 text-[11px] text-slate-500 dark:bg-slate-800/80 dark:text-slate-400">
-                        💡 <span className="font-semibold text-slate-700 dark:text-slate-200">টিপস:</span> কাস্টমাররা ভিডিও দেখে সরাসরি <Heart size={12} className="inline text-rose-500" /> লাইক ও শপে মেসেজ পাঠাতে পারবেন।
+                        💡 <span className="font-semibold text-slate-700 dark:text-slate-200">টিপস:</span> কাস্টমাররা আপনার ক্লিপস দেখে রিয়েকশন, শেয়ার ও সরাসরি আপনার শপে ভিজিট করতে পারবেন।
                       </div>
                     </div>
                   </div>
@@ -5853,7 +6540,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                     className="btn btn-sm rounded-full border-0 bg-forest text-white hover:bg-forest/90"
                   >
                     <Zap size={14} />
-                    <span>ক্যাম্পেইন শুরু করুন (Launch Ad)</span>
+                    <span>পেমেন্ট করে অ্যাড শুরু করুন (Pay ৳{(campBudget * campDays).toLocaleString()} &amp; Launch)</span>
                   </button>
                 </div>
               </div>
@@ -5868,10 +6555,8 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                   <tr className="whitespace-nowrap">
                     <th className="px-4 py-3.5 whitespace-nowrap">Campaign Name & Target</th>
                     <th className="px-4 py-3.5 whitespace-nowrap">Placements</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">Target Area & Radius</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Target Area &amp; Radius</th>
                     <th className="px-4 py-3.5 whitespace-nowrap">Daily Budget</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">Reach (Views) / Clicks (Messages)</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">Likes / Shares</th>
                     <th className="px-4 py-3.5 whitespace-nowrap">Status</th>
                     <th className="px-4 py-3.5 text-right whitespace-nowrap">Actions</th>
                   </tr>
@@ -5985,31 +6670,20 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                           </div>
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5 whitespace-nowrap text-xs">
-                            <span className="font-extrabold text-forest dark:text-emerald-400">৳{camp.dailyBudget}/day</span>
-                            <span className="text-slate-400">·</span>
-                            <span className="text-slate-600 dark:text-slate-300 font-medium">
-                              {camp.days} days{camp.bonusDays > 0 && <span className="ml-1 text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1 py-0.2 rounded dark:bg-emerald-950/60 dark:text-emerald-300">+{camp.bonusDays}d Free</span>}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5 whitespace-nowrap text-xs">
-                            <span className="font-bold text-slate-800 dark:text-white">{(camp.impressions || 0).toLocaleString()} views</span>
-                            <span className="text-slate-300">|</span>
-                            <span className="font-bold text-emerald-600">{(camp.clicks || 0).toLocaleString()} clicks</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          <div className="flex items-center gap-2 whitespace-nowrap text-xs">
-                            <span className="inline-flex items-center gap-1 font-bold text-rose-600 dark:text-rose-400" title="Likes">
-                              <Heart size={13} className="fill-rose-500 text-rose-500" />
-                              {(camp.likes || 0).toLocaleString()}
-                            </span>
-                            <span className="inline-flex items-center gap-1 font-bold text-blue-600 dark:text-blue-400" title="Shares">
-                              <Share2 size={13} />
-                              {(camp.shares || 0).toLocaleString()}
-                            </span>
+                          <div className="space-y-0.5 whitespace-nowrap text-xs">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-extrabold text-forest dark:text-emerald-400">৳{camp.dailyBudget}/day</span>
+                              <span className="text-slate-400">·</span>
+                              <span className="text-slate-600 dark:text-slate-300 font-medium">
+                                {camp.days} days{camp.bonusDays > 0 && <span className="ml-1 text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1 py-0.2 rounded dark:bg-emerald-950/60 dark:text-emerald-300">+{camp.bonusDays}d Free</span>}
+                              </span>
+                            </div>
+                            {(camp.paymentNumber || camp.paymentMethod) && (
+                              <div className="text-[10px] font-semibold text-slate-500">
+                                Paid ৳{Number(camp.paymentAmount ?? camp.dailyBudget * (camp.paidDays || camp.days || 7)).toLocaleString()} · {String(camp.paymentMethod || "bkash").toUpperCase()}
+                                {camp.paymentNumber ? ` (${camp.paymentNumber})` : ""}
+                              </div>
+                            )}
                           </div>
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap">
@@ -6017,6 +6691,16 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
                               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                               Running
+                            </span>
+                          ) : camp.status === "pending" ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                              <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+                              Under Review
+                            </span>
+                          ) : camp.status === "banned" || camp.status === "rejected" ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 dark:bg-rose-950/50 dark:text-rose-400">
+                              <span className="h-2 w-2 rounded-full bg-rose-500" />
+                              {camp.status === "banned" ? "Banned" : "Rejected"}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 dark:bg-amber-950/50 dark:text-amber-400">
@@ -6057,7 +6741,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={8} className="p-8 text-center text-sm text-slate-500">
+                      <td colSpan={6} className="p-8 text-center text-sm text-slate-500">
                         এখনো কোনো ক্যাম্পেইন চালানো হয়নি। উপরের বাটন ক্লিক করে প্রথম বিজ্ঞাপন রান করুন!
                       </td>
                     </tr>
@@ -6069,14 +6753,20 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
         </div>
       )}
 
-      {/* ===================== CHECKOUT MODAL (BKASH / NAGAD) ===================== */}
-      {checkoutPlan && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+      {/* ===================== UNIFIED MFS CHECKOUT MODAL (SUBSCRIPTION + AD CAMPAIGN) ===================== */}
+      {(checkoutPlan || checkoutCampaign) && (
+        <div
+          data-testid="mfs-checkout-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        >
           <div className="relative w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900 animate-fadeIn">
             {/* Close Button */}
             <button
               type="button"
-              onClick={() => setCheckoutPlan(null)}
+              onClick={() => {
+                setCheckoutPlan(null);
+                setCheckoutCampaign(null);
+              }}
               className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X size={18} />
@@ -6084,15 +6774,17 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
 
             {/* Modal Header */}
             <div className="flex items-center gap-3">
-              <span className="grid h-11 w-11 place-items-center rounded-2xl bg-amber-500 text-white shadow-md shadow-amber-500/25">
-                <Crown size={22} />
+              <span className={`grid h-11 w-11 place-items-center rounded-2xl text-white shadow-md ${checkoutCampaign ? "bg-emerald-600 shadow-emerald-600/25" : "bg-amber-500 shadow-amber-500/25"}`}>
+                {checkoutCampaign ? <Megaphone size={21} /> : <Crown size={22} />}
               </span>
               <div>
                 <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                  Upgrade to {checkoutPlan.name}
+                  {checkoutCampaign ? `Pay for Ad: ${checkoutCampaign.title}` : `Upgrade to ${checkoutPlan.name}`}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  ইন্সট্যান্ট মোবাইল পেমেন্টের মাধ্যমে প্রো মেম্বারশিপ সক্রিয় করুন
+                  {checkoutCampaign
+                    ? `${checkoutCampaign.paidDays} দিন মূল বাজেট${checkoutCampaign.bonusDays > 0 ? ` + ${checkoutCampaign.bonusDays} দিন প্রো বোনাস` : ""} (${checkoutCampaign.targetArea})`
+                    : "ইন্সট্যান্ট মোবাইল পেমেন্টের মাধ্যমে প্রো মেম্বারশিপ সক্রিয় করুন"}
                 </p>
               </div>
             </div>
@@ -6101,38 +6793,60 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
             <div className="my-5 flex items-center justify-between rounded-2xl bg-cream/70 p-4 dark:bg-slate-800">
               <span className="text-xs font-bold text-slate-600 dark:text-slate-300">পরিশোধের পরিমাণ:</span>
               <span className="text-xl font-black text-forest dark:text-emerald-400">
-                ৳{(billingCycle === "monthly" ? checkoutPlan.monthlyPrice : checkoutPlan.yearlyPrice).toLocaleString()}{" "}
-                <span className="text-xs font-normal text-slate-500">
-                  ({billingCycle === "monthly" ? "মাসিক" : "বাৎসরিক"})
-                </span>
+                {checkoutCampaign ? (
+                  <>
+                    ৳{Number(checkoutCampaign.totalAmount || 0).toLocaleString()}{" "}
+                    <span className="text-xs font-normal text-slate-500">
+                      (৳{checkoutCampaign.dailyBudget}/দিন × {checkoutCampaign.paidDays} দিন)
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    ৳{(billingCycle === "monthly" ? checkoutPlan.monthlyPrice : checkoutPlan.yearlyPrice).toLocaleString()}{" "}
+                    <span className="text-xs font-normal text-slate-500">
+                      ({billingCycle === "monthly" ? "মাসিক" : "বাৎসরিক"})
+                    </span>
+                  </>
+                )}
               </span>
             </div>
 
             {/* Payment method selector */}
             <div>
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300">পেমেন্ট মেথড বেছে নিন:</label>
-              <div className="mt-2 grid grid-cols-2 gap-3">
+              <div className="mt-2 grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setMfsProvider("bkash")}
-                  className={`flex items-center justify-center gap-2 rounded-2xl border-2 py-3 text-xs font-extrabold transition-all ${mfsProvider === "bkash"
+                  className={`flex items-center justify-center gap-1.5 rounded-2xl border-2 py-2.5 text-xs font-extrabold transition-all ${mfsProvider === "bkash"
                       ? "border-pink-500 bg-pink-50 text-pink-700 dark:bg-pink-950/20 dark:text-pink-400 shadow-xs"
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                     }`}
                 >
-                  <span className="h-3 w-3 rounded-full bg-pink-600" />
-                  <span>bKash (বিকাশ)</span>
+                  <span className="h-2.5 w-2.5 rounded-full bg-pink-600" />
+                  <span>bKash</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setMfsProvider("nagad")}
-                  className={`flex items-center justify-center gap-2 rounded-2xl border-2 py-3 text-xs font-extrabold transition-all ${mfsProvider === "nagad"
+                  className={`flex items-center justify-center gap-1.5 rounded-2xl border-2 py-2.5 text-xs font-extrabold transition-all ${mfsProvider === "nagad"
                       ? "border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-950/20 dark:text-orange-400 shadow-xs"
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                     }`}
                 >
-                  <span className="h-3 w-3 rounded-full bg-orange-500" />
-                  <span>Nagad (নগদ)</span>
+                  <span className="h-2.5 w-2.5 rounded-full bg-orange-500" />
+                  <span>Nagad</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMfsProvider("rocket")}
+                  className={`flex items-center justify-center gap-1.5 rounded-2xl border-2 py-2.5 text-xs font-extrabold transition-all ${mfsProvider === "rocket"
+                      ? "border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950/20 dark:text-purple-400 shadow-xs"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    }`}
+                >
+                  <span className="h-2.5 w-2.5 rounded-full bg-purple-600" />
+                  <span>Rocket</span>
                 </button>
               </div>
             </div>
@@ -6140,12 +6854,12 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
             {/* Mobile number input */}
             <div className="mt-4">
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                আপনার {mfsProvider === "bkash" ? "বিকাশ" : "নগদ"} নম্বর *
+                আপনার {mfsProvider === "bkash" ? "বিকাশ" : mfsProvider === "nagad" ? "নগদ" : "রকেট"} নম্বর *
               </label>
               <div className="relative mt-1">
                 <input
                   type="text"
-                  maxLength={11}
+                  maxLength={14}
                   value={mfsNumber}
                   onChange={(e) => setMfsNumber(e.target.value.replace(/\D/g, ""))}
                   placeholder="017XXXXXXXX"
@@ -6161,16 +6875,34 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
               </div>
             </div>
 
-            {/* TrxID / Security note */}
-            <div className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
-              🔒 সুরক্ষিত স্যান্ডবক্স পেমেন্ট গেটওয়ে। নম্বর দিয়ে নিচের বাটনে ক্লিক করলে স্বয়ংক্রিয়ভাবে প্রমোশন ভেরিফাই হয়ে প্রো মোড চালু হবে।
+            {/* Optional Transaction ID */}
+            <div className="mt-3">
+              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Transaction ID (ঐচ্ছিক / TrxID)
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={trxId}
+                onChange={(e) => setTrxId(e.target.value.toUpperCase())}
+                placeholder="যেমন: BKA8X92KL (খালি রাখলে অটো তৈরি হবে)"
+                className="mt-1 w-full rounded-2xl border border-slate-200 bg-white px-4 py-2 text-xs font-mono font-semibold tracking-wider focus:border-forest focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              />
             </div>
 
-            {/* Confirm upgrade button */}
+            {/* Security note */}
+            <div className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">
+              🔒 সুরক্ষিত পেমেন্ট। আপনার পেমেন্ট মেথড, নম্বর ও তারিখ অ্যাডমিন ও আপনার ড্যাশবোর্ডে সংরক্ষিত থাকবে।
+            </div>
+
+            {/* Confirm payment button */}
             <div className="mt-6 flex gap-3">
               <button
                 type="button"
-                onClick={() => setCheckoutPlan(null)}
+                onClick={() => {
+                  setCheckoutPlan(null);
+                  setCheckoutCampaign(null);
+                }}
                 className="btn btn-ghost flex-1 rounded-2xl"
               >
                 বাতিল
@@ -6178,86 +6910,21 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
               <button
                 type="button"
                 disabled={isPaying}
-                onClick={handleConfirmPayment}
+                onClick={checkoutCampaign ? handleConfirmCampaignPayment : handleConfirmPayment}
                 className={`btn flex-1 rounded-2xl border-0 font-bold text-white ${mfsProvider === "bkash"
                     ? "bg-pink-600 hover:bg-pink-700"
-                    : "bg-orange-600 hover:bg-orange-700"
+                    : mfsProvider === "nagad"
+                      ? "bg-orange-600 hover:bg-orange-700"
+                      : "bg-purple-600 hover:bg-purple-700"
                   }`}
               >
                 {isPaying ? (
                   <span className="loading loading-spinner loading-xs" />
                 ) : (
-                  <span>পেমেন্ট নিশ্চিত করুন (Pay Now)</span>
+                  <span>
+                    {checkoutCampaign ? "পেমেন্ট করে অ্যাড সাবমিট করুন" : "পেমেন্ট নিশ্চিত করুন (Pay Now)"}
+                  </span>
                 )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===================== AD CREDITS RECHARGE MODAL ===================== */}
-      {rechargeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900 animate-fadeIn">
-            <button
-              type="button"
-              onClick={() => setRechargeModalOpen(false)}
-              className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <X size={18} />
-            </button>
-
-            <div className="flex items-center gap-2.5">
-              <span className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-500 text-white shadow-xs">
-                <CircleDollarSign size={20} />
-              </span>
-              <div>
-                <h4 className="text-base font-black text-slate-900 dark:text-white">রিচার্জ অ্যাড ক্রেডিট</h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400">বিজ্ঞাপন বাজেট বাড়াতে ব্যালেন্স যোগ করুন</p>
-              </div>
-            </div>
-
-            <div className="mt-5 space-y-2">
-              <label className="text-xs font-bold text-slate-700 dark:text-slate-300">অ্যামাউন্ট সিলেক্ট করুন:</label>
-              <div className="grid grid-cols-3 gap-2">
-                {[300, 500, 1000].map((amt) => (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => setRechargeAmount(amt)}
-                    className={`rounded-xl py-2 text-xs font-bold transition-all ${rechargeAmount === amt
-                        ? "bg-forest text-white"
-                        : "border border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                      }`}
-                  >
-                    ৳{amt}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-6 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setRechargeModalOpen(false)}
-                className="btn btn-ghost btn-sm flex-1 rounded-full"
-              >
-                বাতিল
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAdCredits((prev) => {
-                    const next = prev + rechargeAmount;
-                    localStorage.setItem("ls_ad_credits", String(next));
-                    return next;
-                  });
-                  toast.success(`🎉 সফলভাবে ৳${rechargeAmount} অ্যাড ক্রেডিট যোগ হয়েছে!`);
-                  setRechargeModalOpen(false);
-                }}
-                className="btn btn-sm flex-1 rounded-full border-0 bg-forest text-white hover:bg-forest/90"
-              >
-                রিচার্জ করুন
               </button>
             </div>
           </div>

@@ -138,7 +138,7 @@ function ProductAdWindowFrame({
   };
 
   const handleAddToCart = (deal) => {
-    if (!deal) return;
+    if (!deal || user?.role === "admin" || user?.role === "owner") return;
     addItem({
       ...deal,
       price: deal.originalPrice,
@@ -392,6 +392,11 @@ function ProductAdWindowFrame({
                         {[shop.area, shop.district].filter(Boolean).join(", ")}
                       </p>
                     )}
+                    {user?.role === "admin" && (owner?.name || shop.ownerName) && (
+                      <p className="truncate text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                        Owner: {owner?.name || shop.ownerName}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -461,24 +466,27 @@ function ProductAdWindowFrame({
 
               {/* Action Buttons */}
               <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => handleAddToCart(currentDeal)}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-forest px-3 py-2.5 text-xs font-bold text-lime shadow-md shadow-forest/20 transition-all hover:bg-forest/90 active:scale-95 dark:bg-lime dark:text-forest dark:hover:bg-lime/90"
-                >
-                  <ShoppingBag className="h-3.5 w-3.5" />
-                  <span>Claim & Add to Cart</span>
-                </button>
+                {(!user || user.role === "customer") && (
+                  <button
+                    type="button"
+                    onClick={() => handleAddToCart(currentDeal)}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-forest px-3 py-2.5 text-xs font-bold text-lime shadow-md shadow-forest/20 transition-all hover:bg-forest/90 active:scale-95 dark:bg-lime dark:text-forest dark:hover:bg-lime/90"
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    <span>Claim & Add to Cart</span>
+                  </button>
+                )}
 
                 <Link
                   to={`/products/${currentDeal._id}`}
-                  className="flex items-center justify-center gap-1 rounded-xl border border-forest/20 bg-white/90 px-3 py-2.5 text-xs font-bold text-forest transition hover:bg-forest hover:text-white dark:border-white/15 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-emerald-600"
+                  className={`flex items-center justify-center gap-1 rounded-xl border border-forest/20 bg-white/90 px-3 py-2.5 text-xs font-bold text-forest transition hover:bg-forest hover:text-white dark:border-white/15 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-emerald-600 ${user?.role === "admin" || user?.role === "owner" ? "flex-1" : ""}`}
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span>Details</span>
                 </Link>
 
-                {shop.owner && (!user || user.role === "customer") && (
+                {(owner._id || shop.owner) &&
+                  String(owner._id || shop.owner) !== String(user?.id || user?._id || "") && (
                   <button
                     type="button"
                     onClick={() => {

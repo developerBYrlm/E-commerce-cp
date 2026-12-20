@@ -18,7 +18,15 @@ export const listOrders = asyncHandler(async (req, res) => {
   const filter = req.user.role === "admin" ? {} : req.user.role === "owner"
     ? { shop: { $in: await Shop.find({ owner: req.user.id }).distinct("_id") } }
     : { customer: req.user.id };
-  const items = await Order.find(filter).populate("shop customer items.product").sort({ createdAt: -1 }).limit(100);
+  const limit = req.user.role === "admin" ? Math.min(500, Number(req.query.limit) || 300) : Math.min(200, Number(req.query.limit) || 100);
+  const items = await Order.find(filter)
+    .populate([
+      { path: "shop", select: "name slug phone area subDistrict district owner", populate: { path: "owner", select: "name uid email phone" } },
+      { path: "customer", select: "name uid email phone district subDistrict area" },
+      { path: "items.product" },
+    ])
+    .sort({ createdAt: -1 })
+    .limit(limit);
   res.json({ items });
 });
 
@@ -58,6 +66,22 @@ export const updateOrder = asyncHandler(async (req, res) => {
     });
   } finally {
     await session.endSession();
+  }
+  try {
+    const shortId = String(item._id).slice(-6).toUpperCase();
+    const recipientId = req.user.role === "customer" ? item.shop?.owner : item.customer;
+    if (recipientId) {
+      const notification = await Notification.create({
+        recipient: recipientId,
+        type: "order",
+        title: `Order #${shortId} ${nextStatus}`,
+        body: `Order status updated to ${nextStatus}.`,
+        resource: item._id,
+      });
+      req.app.get("io")?.to(`user:${String(recipientId)}`).emit("notification:new", notification);
+    }
+  } catch (err) {
+    console.error("Failed to create order status notification:", err);
   }
   res.json({ item });
 });
@@ -111,15 +135,12 @@ export const createOrder = asyncHandler(async (req, res) => {
         subtotal = Math.round((subtotal + unitPrice * quantity) * 100) / 100;
         orderItems.push({ product: product._id, name: product.name, quantity, unitPrice });
       }
-      const deliveryCharge = fulfillment === "delivery" ? (
-        req.body.deliveryCharge !== undefined ? Number(req.body.deliveryCharge) :
-          deliveryZone === "outside_dhaka" ? 150 :
-            deliveryZone === "dhaka_suburbs" ? 100 : 70
-      ) : 0;
-      const total = Math.round((subtotal + deliveryCharge) * 100) / 100;
+      const deliveryCharge = 0;
+      const deliveryChargeStatus = fulfillment === "delivery" ? "pending" : "not_applicable";
+      const total = subtotal;
       [order] = await Order.create([{
         customer: req.user.id, shop: products[0].shop, items: orderItems, subtotal,
-        deliveryCharge, deliveryZone: deliveryZone || "inside_dhaka", total,
+        deliveryCharge, deliveryChargeStatus, deliveryChargeRemark: "", deliveryZone: deliveryZone ? String(deliveryZone).slice(0, 80) : "", total,
         fulfillment, paymentMethod, deliveryAddress,
         ...(paymentMethod === "bkash" ? { paymentStatus: "processing" } : {}),
       }], { session });
@@ -150,4 +171,61 @@ export const createOrder = asyncHandler(async (req, res) => {
     req.app.get("io")?.to(`user:${shop.owner}`).emit("notification:new", notification);
   }
   res.status(201).json({ item: order, message: "Order placed" });
+});
+
+export function canModifyOrderDeliveryCharge(order) {
+  if (!order || order.fulfillment !== "delivery") return false;
+  return !["completed", "cancelled"].includes(order.status);
+}
+
+export const updateOrderDeliveryCharge = asyncHandler(async (req, res) => {
+  const order = await Order.findById(req.params.id).populate("shop customer items.product");
+  if (!order) return res.status(404).json({ message: "Order not found" });
+
+  const ownerId = order.shop?.owner ? String(order.shop.owner) : "";
+  const isOwnerOrAdmin = req.user.role === "admin" || (req.user.role === "owner" && ownerId === String(req.user.id));
+  if (!isOwnerOrAdmin) {
+    return res.status(403).json({ message: "Only the shop owner or admin can set or update delivery charges" });
+  }
+  if (order.fulfillment !== "delivery") {
+    return res.status(400).json({ message: "Pickup orders do not have a delivery charge" });
+  }
+  if (!canModifyOrderDeliveryCharge(order)) {
+    return res.status(409).json({ message: `Cannot modify delivery charge once an order is ${order.status}` });
+  }
+
+  const parsedCharge = Number(req.body.deliveryCharge);
+  if (!Number.isFinite(parsedCharge) || parsedCharge < 0 || parsedCharge > 50000) {
+    return res.status(400).json({ message: "Enter a valid delivery charge between BDT 0 and 50,000" });
+  }
+
+  const cleanCharge = Math.round(parsedCharge * 100) / 100;
+  const cleanRemark = String(req.body.deliveryChargeRemark ?? req.body.remark ?? "").trim().slice(0, 400);
+  const nextTotal = Math.round((Number(order.subtotal || 0) + cleanCharge) * 100) / 100;
+
+  order.deliveryCharge = cleanCharge;
+  order.deliveryChargeStatus = "set";
+  order.deliveryChargeRemark = cleanRemark;
+  order.deliveryChargeUpdatedAt = new Date();
+  order.total = nextTotal;
+  await order.save();
+
+  const shortId = String(order._id).slice(-6).toUpperCase();
+  const customerId = order.customer?._id || order.customer;
+  if (customerId) {
+    const remarkPart = cleanRemark ? ` · Note: ${cleanRemark}` : "";
+    const notification = await Notification.create({
+      recipient: customerId,
+      type: "order",
+      title: `Delivery charge updated (#${shortId})`,
+      body: `Delivery fee BDT ${cleanCharge.toFixed(0)} added (Total BDT ${nextTotal.toFixed(0)})${remarkPart}`,
+      resource: order._id,
+    });
+    req.app.get("io")?.to(`user:${customerId}`).emit("notification:new", notification);
+  }
+
+  res.json({
+    item: order,
+    message: `Delivery charge set to BDT ${cleanCharge}`,
+  });
 });

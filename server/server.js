@@ -11,7 +11,7 @@ import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import { Server } from "socket.io";
 import { connectDatabase } from "./config/db.js";
-import { protect, authorize } from "./middlewares/authMiddleware.js";
+import { protect } from "./middlewares/authMiddleware.js";
 import { sanitizeInput } from "./middlewares/sanitizeInput.js";
 import { errorHandler, notFound } from "./middlewares/errorHandler.js";
 import { uploadImage, uploadImages, uploadVideo } from "./middlewares/upload.js";
@@ -21,17 +21,22 @@ import {
   bookingRoutes, categoryRoutes, messageRoutes, notificationRoutes, orderRoutes, reportRoutes,
   postRoutes, productRoutes, reviewRoutes, serviceRoutes, shopRoutes,
 } from "./routes/resourceRoutes.js";
-import { asyncHandler } from "./utils/asyncHandler.js";
 import User from "./models/User.js";
-import Shop from "./models/Shop.js";
-import Product from "./models/Product.js";
 import searchRoutes from "./routes/searchRoutes.js";
 import chatRoutes from "./routes/chatRoutes.js";
 import campaignRoutes from "./routes/campaignRoutes.js";
+import clipRoutes from "./routes/clipRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
+import supportRoutes from "./routes/supportRoutes.js";
+import deliveryPartnerRoutes from "./routes/deliveryPartnerRoutes.js";
+import aiAssistantRoutes from "./routes/aiAssistantRoutes.js";
 import { registerChatSocketHandlers } from "./sockets/chatSocket.js";
 import { bkashCallback } from "./controllers/bkashPaymentController.js";
 import { startBkashPaymentReconciliation } from "./utils/reconcileBkashPayments.js";
 import { seedShopCategories } from "./utils/seedCategories.js";
+import { seedDeliveryPartners } from "./utils/seedDeliveryPartners.js";
+import { ensureInitialAdmin } from "./userseed.js";
+import { startDriftPurgeScheduler } from "./utils/driftCleanup.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   throw new Error("JWT_SECRET must be configured with at least 32 characters before starting LocalSphere");
@@ -122,15 +127,16 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/campaigns", campaignRoutes);
+app.use("/api/clips", clipRoutes);
 app.use("/api/reports", reportRoutes);
 app.get("/api/payments/bkash/callback", bkashCallback);
 app.post("/api/uploads/image", protect, uploadImage);
 app.post("/api/uploads/images", protect, uploadImages);
 app.post("/api/uploads/video", protect, uploadVideo);
-app.get("/api/admin/stats", protect, authorize("admin"), asyncHandler(async (_req, res) => {
-  const [users, shops, products] = await Promise.all([User.countDocuments(), Shop.countDocuments(), Product.countDocuments()]);
-  res.json({ users, shops, products });
-}));
+app.use("/api/admin", adminRoutes);
+app.use("/api/support", supportRoutes);
+app.use("/api/delivery-partners", deliveryPartnerRoutes);
+app.use("/api/ai-assistant", aiAssistantRoutes);
 app.use("/api", notFound);
 const frontendDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../frontend/dist");
 const clientBuild = existsSync(path.join(frontendDist, "index.html"))
@@ -146,18 +152,33 @@ app.use(errorHandler);
 io.use(async (socket, next) => {
   try {
     const token = socket.handshake.auth?.token || socket.handshake.headers.cookie?.split("; ").find((part) => part.startsWith("token="))?.slice(6);
-    if (!token) return next(new Error("Authentication required"));
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(payload.sub).select("_id status");
-    if (!user || user.status !== "active") return next(new Error("Account unavailable"));
-    socket.userId = String(user._id);
-    next();
+    if (token) {
+      const payload = jwt.verify(token, process.env.JWT_SECRET);
+      const user = await User.findById(payload.sub).select("_id role status");
+      if (!user || user.status !== "active") return next(new Error("Account unavailable"));
+      socket.userId = String(user._id);
+      socket.userRole = user.role;
+      return next();
+    }
+    const supportGuestToken = String(socket.handshake.auth?.supportGuestToken || "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
+    if (supportGuestToken && supportGuestToken.length >= 6) {
+      socket.supportGuestToken = supportGuestToken.slice(0, 80);
+      return next();
+    }
+    return next(new Error("Authentication required"));
   } catch (error) {
     next(error);
   }
 });
 io.on("connection", (socket) => {
+  if (socket.supportGuestToken) {
+    socket.join(`support_guest:${socket.supportGuestToken}`);
+  }
+  if (!socket.userId) return;
   socket.join(`user:${socket.userId}`);
+  if (socket.userRole === "admin") {
+    socket.join("admin:support");
+  }
   registerChatSocketHandlers(io, socket);
   socket.on("join:conversation", (participants) => {
     if (!Array.isArray(participants) || participants.length !== 2 || !participants.includes(socket.userId)) return;
@@ -166,8 +187,11 @@ io.on("connection", (socket) => {
 });
 
 const port = Number(process.env.PORT || 3320);
-connectDatabase().then(() => {
-  return seedShopCategories();
+connectDatabase().then(async () => {
+  await seedShopCategories();
+  await ensureInitialAdmin();
+  await seedDeliveryPartners();
+  startDriftPurgeScheduler();
 }).then(() => {
   startBkashPaymentReconciliation(io);
   server.listen(port, () => console.info(`LocalSphere API listening on port ${port}`));

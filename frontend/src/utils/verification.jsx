@@ -29,6 +29,10 @@ function isRupayanTarget(target) {
 
 export function isVerified(target) {
   if (!target) return false;
+  // Customer & admin accounts are always regular (never carry verified or membership status)
+  if (target.role && target.role !== "owner") {
+    return false;
+  }
 
   // 1. Database-backed verification flags (present for all visitors on any browser)
   if (target.verified === true || target.isVerified === true) {
@@ -70,7 +74,7 @@ export function isVerified(target) {
     let ownerId = null;
     if (typeof target === "string") {
       ownerId = target;
-    } else if (target.role === "owner" || (target.email && (target._id || target.id))) {
+    } else if (target.role === "owner") {
       ownerId = String(target._id || target.id);
     } else if (target.shop) {
       ownerId = typeof target.shop === "object" ? (target.shop.owner?._id || target.shop.owner) : null;

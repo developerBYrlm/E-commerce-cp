@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Component, lazy, Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import MainLayout from "./layouts/MainLayout";
 const Home = lazy(() => import("./pages/Home"));
@@ -7,6 +7,8 @@ const CollectionPage = lazy(() => import("./pages/CollectionPage"));
 const DetailPage = lazy(() => import("./pages/DetailPage"));
 const FeedPage = lazy(() => import("./pages/FeedPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const AdminInspectPage = lazy(() => import("./pages/AdminInspectPage"));
+const AdminOwnerCatalogPage = lazy(() => import("./pages/AdminOwnerCatalogPage"));
 import NotFound from "./pages/NotFound";
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const CartPage = lazy(() => import("./pages/CartPage"));
@@ -14,6 +16,8 @@ const MessagesPage = lazy(() => import("./pages/MessagesPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const PaymentResultPage = lazy(() => import("./pages/PaymentResultPage"));
 const FindMePage = lazy(() => import("./pages/FindMePage"));
+const ClipsPage = lazy(() => import("./pages/ClipsPage"));
+const City3DPage = lazy(() => import("./pages/City3DPage"));
 import { Loader } from "./components/Loader";
 import { useAuth } from "./contexts/AuthContext";
 import api from "./api/client";
@@ -61,11 +65,54 @@ function RoleDashboard({ tab }) {
   return <SessionGate><DashboardPage initialTab={tab} /></SessionGate>;
 }
 
+class AppErrorBoundary extends Component {
+  state = { error: null };
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  componentDidCatch(error) {
+    console.error("AppErrorBoundary caught:", error);
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="mx-auto max-w-lg px-5 py-24 text-center">
+          <div className="rounded-3xl border border-rose-200 bg-white p-8 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+            <h1 className="text-xl font-extrabold text-forest dark:text-white">Something went wrong</h1>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+              {this.state.error?.message || "A rendering error occurred. Please reload the page."}
+            </p>
+            <div className="mt-6 flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="btn rounded-full border-0 bg-forest px-6 text-white hover:bg-forest/90"
+              >
+                Reload page
+              </button>
+              <a
+                href="/"
+                className="btn rounded-full border border-forest/20 bg-white px-5 text-forest hover:bg-cream"
+              >
+                Back to Home
+              </a>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <Suspense fallback={<Loader />}>
-      <ScrollToTop />
-      <Routes>
+    <AppErrorBoundary>
+      <Suspense fallback={<Loader />}>
+        <ScrollToTop />
+        <Routes>
+        <Route path="clips" element={<ClipsPage />} />
+        <Route path="city-3d" element={<City3DPage />} />
         <Route element={<MainLayout />}>
     <Route index element={<Home />} />
     <Route path="login" element={<GuestOnlyGate><AuthPage /></GuestOnlyGate>} />
@@ -91,11 +138,14 @@ export default function App() {
     <Route path="payment-result" element={<PaymentResultPage />} />
     <Route path="messages" element={<SessionGate><MessagesPage /></SessionGate>} />
     <Route path="notifications" element={<SessionGate><NotificationsPage /></SessionGate>} />
+    <Route path="admin/inspect/owner/:id/catalog" element={<SessionGate roles={["admin"]}><AdminOwnerCatalogPage /></SessionGate>} />
+    <Route path="admin/inspect/:role/:id" element={<SessionGate roles={["admin"]}><AdminInspectPage /></SessionGate>} />
     <Route path="admin/*" element={<SessionGate roles={["admin"]}><DashboardPage initialTab="overview" /></SessionGate>} />
     <Route path="owner/*" element={<SessionGate roles={["owner"]}><DashboardPage initialTab="shop" /></SessionGate>} />
           <Route path="*" element={<NotFound />} />
         </Route>
-      </Routes>
-    </Suspense>
+        </Routes>
+      </Suspense>
+    </AppErrorBoundary>
   );
 }

@@ -8,6 +8,7 @@ import { signToken } from "../utils/token.js";
 import { sendAccountEmail } from "../utils/email.js";
 import Category from "../models/Category.js";
 import { ensureGeoPointOrFallback, isValidBangladeshLocation } from "../utils/bangladeshLocation.js";
+import { allocateUniqueUid, assertEmailAndPhoneUnique, normalizePhone } from "../utils/accountHelpers.js";
 
 const clientAppUrl = process.env.CLIENT_APP_URL || (process.env.CLIENT_URL || "http://localhost:5173").split(",")[0].trim();
 
@@ -20,9 +21,16 @@ function setSession(res, user) {
   return token;
 }
 function publicUser(user) {
+  const isOwnerAccount = user.role === "owner";
   return {
-    id: user.id, _id: user.id, name: user.name, email: user.email, role: user.role, avatar: user.avatar,
-    isVerified: user.isVerified, subscriptionPlan: user.subscriptionPlan || "starter", following: user.following || [], followingServices: user.followingServices || [], wishlist: user.wishlist || [],
+    id: user.id, _id: user.id, uid: user.uid || "", name: user.name, email: user.email, role: user.role, status: user.status || "active", avatar: user.avatar,
+    isVerified: isOwnerAccount ? Boolean(user.isVerified) : false,
+    ...(isOwnerAccount ? {
+      subscriptionPlan: user.subscriptionPlan || "starter",
+      planStartedAt: user.planStartedAt || null,
+      planExpiresAt: user.planExpiresAt || null,
+    } : {}),
+    following: user.following || [], followingServices: user.followingServices || [], wishlist: user.wishlist || [],
     phone: user.phone || "", district: user.district || "", subDistrict: user.subDistrict || "",
     area: user.area || "", address: user.address || "", extendedAddress: user.extendedAddress || "",
     location: user.location || { type: "Point", coordinates: [0, 0] },
@@ -48,9 +56,13 @@ export const register = asyncHandler(async (req, res) => {
   }
 
   const { name, email, password, role = "customer" } = req.body;
+  const normalizedEmail = String(email || "").toLowerCase().trim();
   if (role && !["customer", "owner"].includes(role)) return res.status(403).json({ message: "Choose a supported account type" });
   if (!isValidBangladeshLocation(req.body)) return res.status(400).json({ message: "Choose a valid Bangladesh district and sub-district, then enter your area" });
-  if (role === "owner" && (typeof req.body.phone !== "string" || !req.body.phone.trim() || typeof req.body.address !== "string" || !req.body.address.trim())) {
+  if (typeof req.body.phone !== "string" || !req.body.phone.trim()) {
+    return res.status(400).json({ message: "A contact phone number is required to create an account" });
+  }
+  if (role === "owner" && (typeof req.body.address !== "string" || !req.body.address.trim())) {
     return res.status(400).json({ message: "Shop owner accounts need a primary phone number and full address" });
   }
   const shopCategories = req.body.shopCategories;
@@ -62,7 +74,10 @@ export const register = asyncHandler(async (req, res) => {
     const validCategories = await Category.countDocuments({ _id: { $in: shopCategories }, type: { $in: ["shop", "all"] } });
     if (validCategories !== new Set(shopCategories.map(String)).size) return res.status(400).json({ message: "Choose valid business categories" });
   }
-  if (await User.exists({ email })) return res.status(409).json({ message: "An account with that email already exists" });
+  const conflict = await assertEmailAndPhoneUnique(User, { email: normalizedEmail, phone: req.body.phone });
+  if (conflict) return res.status(409).json({ message: conflict.message, field: conflict.field });
+
+  const uid = await allocateUniqueUid(User, role);
   const rawToken = crypto.randomBytes(32).toString("hex");
   const safeLocation = ensureGeoPointOrFallback({
     district: req.body.district,
@@ -71,8 +86,10 @@ export const register = asyncHandler(async (req, res) => {
     location: req.body.location,
   });
   const user = await User.create({
-    name, email, password, role,
-    phone: req.body.phone || "",
+    uid,
+    name, email: normalizedEmail, password, role,
+    phone: req.body.phone.trim(),
+    phoneNormalized: normalizePhone(req.body.phone),
     district: req.body.district,
     subDistrict: req.body.subDistrict,
     area: req.body.area.trim(),
@@ -108,9 +125,18 @@ export const login = asyncHandler(async (req, res) => {
     } catch {}
   }
 
-  const user = await User.findOne({ email: req.body.email }).select("+password");
+  const normalizedEmail = String(req.body.email || "").toLowerCase().trim();
+  const user = await User.findOne({ email: normalizedEmail }).select("+password");
   if (!user || !user.password || !(await user.comparePassword(req.body.password))) return res.status(401).json({ message: "Invalid email or password" });
-  if (user.status !== "active") return res.status(403).json({ message: "This account is unavailable" });
+  if (user.status === "deleted") {
+    return res.status(403).json({ message: "This account is in the removal drift list and cannot sign in." });
+  }
+  if (user.status !== "active") {
+    return res.status(403).json({ message: user.banReason ? `Account restricted: ${user.banReason}` : "This account is currently banned or suspended" });
+  }
+  if (!user.uid) user.uid = await allocateUniqueUid(User, user.role);
+  user.lastLoginAt = new Date();
+  await user.save({ validateBeforeSave: false });
   setSession(res, user);
   res.json({ user: publicUser(user) });
 });
@@ -120,13 +146,23 @@ export const logout = (_req, res) => {
   res.json({ message: "Signed out" });
 };
 
-export const me = (req, res) => res.json({ user: publicUser(req.user) });
+export const me = asyncHandler(async (req, res) => {
+  if (req.user && !req.user.uid) {
+    req.user.uid = await allocateUniqueUid(User, req.user.role);
+    await req.user.save({ validateBeforeSave: false });
+  }
+  res.json({ user: publicUser(req.user) });
+});
 
 export const verifyEmail = asyncHandler(async (req, res) => {
   const token = crypto.createHash("sha256").update(req.body.token || "").digest("hex");
-  const user = await User.findOneAndUpdate({ verificationToken: token }, { $set: { isVerified: true }, $unset: { verificationToken: 1 } }, { new: true });
+  const user = await User.findOneAndUpdate(
+    { verificationToken: token },
+    { $unset: { verificationToken: 1 } },
+    { new: true }
+  );
   if (!user) return res.status(400).json({ message: "Verification link is invalid or has expired" });
-  res.json({ message: "Email verified successfully" });
+  res.json({ message: "Email confirmed successfully" });
 });
 
 export const forgotPassword = asyncHandler(async (req, res) => {
@@ -180,11 +216,7 @@ export const googleLogin = asyncHandler(async (req, res) => {
   if (!profile?.email || !profile.email_verified) return res.status(401).json({ message: "A verified Google account is required" });
   const email = profile.email.toLowerCase();
   let user = await User.findOne({ email });
-  if (!user) user = await User.create({ name: profile.name || email, email, avatar: profile.picture, isVerified: true });
-  else if (!user.isVerified) {
-    user.isVerified = true;
-    await user.save();
-  }
+  if (!user) user = await User.create({ name: profile.name || email, email, avatar: profile.picture, isVerified: false });
   if (user.status !== "active") return res.status(403).json({ message: "This account is unavailable" });
   setSession(res, user);
   res.json({ user: publicUser(user) });

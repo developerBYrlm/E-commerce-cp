@@ -42,39 +42,37 @@ export default function InboxSidebar({
   ];
 
   return (
-        <aside className="flex h-full w-full flex-col border-r border-slate-100 dark:border-white/[0.08] bg-white dark:bg-[#111915]">
+        <aside className="flex h-full w-full min-w-0 flex-col border-r border-slate-100 dark:border-white/[0.08] bg-white dark:bg-[#111915]">
           {/* Top Header */}
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-white/[0.06] p-4">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-transparent dark:border-emerald-500/20">
-                <MessageSquare size={18} />
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-white/[0.06] p-3 sm:p-4">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-transparent dark:border-emerald-500/20 sm:h-9 sm:w-9">
+                <MessageSquare size={17} />
               </div>
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100 leading-tight">
+              <div className="min-w-0">
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-slate-100 leading-tight truncate">
                   Inbox
                 </h2>
-                <p className="text-[11px] font-semibold text-slate-400">
+                <p className="text-[11px] font-semibold text-slate-400 truncate">
                   {counts.all} conversation{counts.all !== 1 ? "s" : ""}
                 </p>
               </div>
             </div>
 
-          {/* New Chat Button (For Customers) */}
-          {userRole !== "owner" && (
-            <button
-              type="button"
-              onClick={onOpenNewChat}
-              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-xs font-bold shadow-xs transition hover:scale-102 active:scale-95"
-              title="Start new conversation with a shop"
-            >
-              <MessageSquarePlus size={14} />
-              <span>New Chat</span>
-            </button>
-          )}
+          {/* New Chat Button */}
+          <button
+            type="button"
+            onClick={onOpenNewChat}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1.5 text-[11px] sm:px-3 sm:text-xs font-bold shadow-xs transition hover:scale-102 active:scale-95"
+            title="Start new conversation with a shop"
+          >
+            <MessageSquarePlus size={14} />
+            <span>New Chat</span>
+          </button>
       </div>
 
       {/* Instant Search Bar */}
-      <div className="p-3 border-b border-slate-100 dark:border-white/[0.06]">
+      <div className="p-2.5 sm:p-3 border-b border-slate-100 dark:border-white/[0.06]">
         <div className="relative">
           <Search
             size={14}
@@ -100,7 +98,7 @@ export default function InboxSidebar({
       </div>
 
       {/* Filter Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto px-3 py-2 border-b border-slate-100 dark:border-white/[0.06] no-scrollbar">
+      <div className="flex flex-wrap gap-1 px-2.5 py-2 border-b border-slate-100 dark:border-white/[0.06] sm:flex-nowrap sm:gap-1.5 sm:overflow-x-auto sm:px-3 no-scrollbar">
         {filterTabs.map((tab) => {
           const isActive = activeFilter === tab.id;
           return (
@@ -108,7 +106,7 @@ export default function InboxSidebar({
               key={tab.id}
               type="button"
               onClick={() => setActiveFilter(tab.id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition sm:gap-1.5 sm:px-3 sm:text-xs ${
                 isActive
                   ? "bg-emerald-600 text-white shadow-xs"
                   : "bg-slate-100 dark:bg-[#16221c] text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#1c2c24]"

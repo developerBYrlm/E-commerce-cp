@@ -5,6 +5,8 @@ import Service from "../models/Service.js";
 import Category from "../models/Category.js";
 import User from "../models/User.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { rankCatalogForDiscovery } from "../../shared/catalogRanking.js";
+import { getBlockedOwnerIds } from "../utils/accountHelpers.js";
 
 function textFilter(query, fields, isShop = false) {
   const conditions = [];
@@ -77,7 +79,8 @@ export const search = asyncHandler(async (req, res) => {
   for (const key of ["district", "subDistrict", "area"]) {
     if (typeof query[key] === "string" && query[key].trim()) locality[key] = query[key].trim().slice(0, 100);
   }
-  const shopScope = [{ status: "active" }];
+  const blockedOwnerIds = await getBlockedOwnerIds(User);
+  const shopScope = [{ status: "active", owner: { $nin: blockedOwnerIds } }];
   if (locality.district) {
     shopScope.push({ district: new RegExp(`^${escapeRegex(locality.district)}$`, "i") });
   }
@@ -130,18 +133,18 @@ export const search = asyncHandler(async (req, res) => {
   const serviceText = textFilter(query, ["name", "description", "keywords"], false);
 
   const matchingShopIds = await Shop.find({ $and: shopScope }).distinct("_id");
-  const productFilter = { status: "active", shop: { $in: matchingShopIds }, ...productText };
-  const serviceFilter = { status: "active", shop: { $in: matchingShopIds }, ...serviceText };
+  const productFilter = { status: "active", shop: { $in: matchingShopIds }, owner: { $nin: blockedOwnerIds }, ...productText };
+  const serviceFilter = { status: "active", shop: { $in: matchingShopIds }, owner: { $nin: blockedOwnerIds }, ...serviceText };
 
   const [shopsRaw, productsRaw, servicesRaw] = await Promise.all([
     types.includes("shop")
       ? Shop.find(shopFilter).populate("category categories", "name").populate("owner", "name avatar isVerified subscriptionPlan").sort({ rating: -1 }).limit(50)
       : [],
     types.includes("product")
-      ? Product.find(productFilter).populate({ path: "shop", select: "name slug logo coverImage verified ownerName category district subDistrict area extendedAddress location shopType", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("category", "name").sort({ createdAt: -1 }).limit(60)
+      ? Product.find(productFilter).populate({ path: "shop", select: "name slug logo coverImage verified ownerName category district subDistrict area extendedAddress location shopType", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("owner", "name avatar isVerified subscriptionPlan").populate("category", "name").sort({ createdAt: -1 }).limit(60)
       : [],
     types.includes("service")
-      ? Service.find(serviceFilter).populate({ path: "shop", select: "name slug logo coverImage verified ownerName category district subDistrict area extendedAddress location shopType", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("category", "name").sort({ rating: -1 }).limit(60)
+      ? Service.find(serviceFilter).populate({ path: "shop", select: "name slug logo coverImage verified ownerName category district subDistrict area extendedAddress location shopType", populate: { path: "owner", select: "name avatar isVerified subscriptionPlan" } }).populate("owner", "name avatar isVerified subscriptionPlan").populate("category", "name").sort({ rating: -1 }).limit(60)
       : [],
   ]);
 
@@ -176,12 +179,10 @@ export const search = asyncHandler(async (req, res) => {
     shops.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     products.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     services.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  } else if (locality.district || locality.subDistrict || locality.area) {
-    const rankShop = (shop) => locality.area && shop.area?.toLowerCase().includes(locality.area.toLowerCase()) ? 0
-      : locality.subDistrict && shop.subDistrict?.toLowerCase() === locality.subDistrict.toLowerCase() ? 1 : 2;
-    shops.sort((left, right) => rankShop(left) - rankShop(right));
-    products.sort((left, right) => rankShop(left.shop || {}) - rankShop(right.shop || {}));
-    services.sort((left, right) => rankShop(left.shop || {}) - rankShop(right.shop || {}));
+  } else {
+    shops = rankCatalogForDiscovery(shops, locality?.district || locality?.subDistrict || locality?.area ? locality : req.user);
+    products = rankCatalogForDiscovery(products, locality?.district || locality?.subDistrict || locality?.area ? locality : req.user);
+    services = rankCatalogForDiscovery(services, locality?.district || locality?.subDistrict || locality?.area ? locality : req.user);
   }
   res.json({ results: { shops, products, services }, counts: { shops: shops.length, products: products.length, services: services.length } });
 });
@@ -190,14 +191,16 @@ export const suggestions = asyncHandler(async (req, res) => {
   const q = String(req.query.q || "").trim().slice(0, 80);
   const targetType = String(req.query.type || "").trim().toLowerCase();
 
+  const blockedIdsForSuggest = await getBlockedOwnerIds(User);
+  const activeShopIdsForSuggest = await Shop.find({ status: "active", owner: { $nin: blockedIdsForSuggest } }).distinct("_id");
   if (!q) {
     const [recentProducts, recentServices, activeCategories] = await Promise.all([
-      Product.find({ status: "active" })
+      Product.find({ status: "active", shop: { $in: activeShopIdsForSuggest }, owner: { $nin: blockedIdsForSuggest } })
         .select("name keywords")
         .sort({ createdAt: -1 })
         .limit(8)
         .lean(),
-      Service.find({ status: "active" })
+      Service.find({ status: "active", shop: { $in: activeShopIdsForSuggest }, owner: { $nin: blockedIdsForSuggest } })
         .select("name keywords")
         .sort({ createdAt: -1 })
         .limit(5)
@@ -236,11 +239,12 @@ export const suggestions = asyncHandler(async (req, res) => {
   }
 
   const expression = new RegExp(escapeRegex(q), "i");
-  const activeShopIds = await Shop.find({ status: "active" }).distinct("_id");
+  const activeShopIds = activeShopIdsForSuggest;
 
   const [shops, products, services, categories] = await Promise.all([
     Shop.find({
       status: "active",
+      owner: { $nin: blockedIdsForSuggest },
       $or: [{ name: expression }, { description: expression }, { district: expression }, { area: expression }],
     })
       .select("name slug logo coverImage shopType district area rating verified")

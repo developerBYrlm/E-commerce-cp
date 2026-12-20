@@ -5,6 +5,8 @@ import Category from "../models/Category.js";
 import User from "../models/User.js";
 import { ensureGeoPointOrFallback, isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { rankCatalogForDiscovery } from "../../shared/catalogRanking.js";
+import { getBlockedOwnerIds } from "../utils/accountHelpers.js";
 
 function escapeRegex(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -42,11 +44,14 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
       if (Object.keys(baseScoped).length) conditions.push(baseScoped);
 
       if (!isMineQuery) {
-        if (Model.modelName === "Shop") conditions.push({ status: "active" });
+        const blockedOwnerIds = await getBlockedOwnerIds(User);
+        if (Model.modelName === "Shop") {
+          conditions.push({ status: "active", owner: { $nin: blockedOwnerIds } });
+        }
         if (["Product", "Service"].includes(Model.modelName)) {
-          conditions.push({ status: "active" });
-          // Resolve active shop scope including any shop-level location/type/verified filters
-          const shopScope = [{ status: "active" }];
+          conditions.push({ status: "active", owner: { $nin: blockedOwnerIds } });
+          // Resolve active shop scope including non-banned owners and location/type/verified filters
+          const shopScope = [{ status: "active", owner: { $nin: blockedOwnerIds } }];
           if (req.query.district) {
             shopScope.push({ district: new RegExp(`^${escapeRegex(req.query.district.trim())}$`, "i") });
           }
@@ -170,66 +175,10 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
           items.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.reviewCount || 0) - (a.reviewCount || 0));
         } else if (explicitSort === "newest") {
           items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-        } else if (req.user && (req.user.area || req.user.subDistrict || req.user.district || (req.user.location?.coordinates?.[0] || req.user.location?.coordinates?.[1]))) {
-          // 1. When logged in: sort by user location proximity (Area -> SubDistrict -> District -> Coordinates)
-          const userArea = String(req.user.area || "").trim().toLowerCase();
-          const userSubDistrict = String(req.user.subDistrict || "").trim().toLowerCase();
-          const userDistrict = String(req.user.district || "").trim().toLowerCase();
-          const uCoords = req.user.location?.coordinates;
-
-          const scoreItem = (item) => {
-            const shopObj = item.shop && typeof item.shop === "object" ? item.shop : item;
-            const itemArea = String(shopObj.area || item.area || "").trim().toLowerCase();
-            const itemSub = String(shopObj.subDistrict || item.subDistrict || "").trim().toLowerCase();
-            const itemDist = String(shopObj.district || item.district || "").trim().toLowerCase();
-
-            let score = 0;
-            if (userArea && itemArea && (userArea === itemArea || itemArea.includes(userArea) || userArea.includes(itemArea))) {
-              score += 1000;
-            }
-            if (userSubDistrict && itemSub && (userSubDistrict === itemSub || itemSub.includes(userSubDistrict) || userSubDistrict.includes(itemSub))) {
-              score += 500;
-            }
-            if (userDistrict && itemDist && (userDistrict === itemDist || itemDist.includes(userDistrict) || userDistrict.includes(itemDist))) {
-              score += 200;
-            }
-            const iCoords = shopObj.location?.coordinates || item.location?.coordinates;
-            if (
-              Array.isArray(uCoords) && uCoords.length === 2 && (uCoords[0] || uCoords[1]) &&
-              Array.isArray(iCoords) && iCoords.length === 2 && (iCoords[0] || iCoords[1])
-            ) {
-              const dLat = ((iCoords[1] - uCoords[1]) * Math.PI) / 180;
-              const dLon = ((iCoords[0] - uCoords[0]) * Math.PI) / 180;
-              const a =
-                Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos((uCoords[1] * Math.PI) / 180) * Math.cos((iCoords[1] * Math.PI) / 180) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-              const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-              const distKm = 6371 * c;
-              if (distKm < 50) {
-                score += Math.max(0, 100 - distKm * 2);
-              }
-            }
-            return score;
-          };
-
-          items.sort((a, b) => {
-            const diff = scoreItem(b) - scoreItem(a);
-            if (diff !== 0) return diff;
-            if (req.query.trending === "true") return (b.views || 0) - (a.views || 0);
-            if (req.query.popular === "true") return (b.rating || 0) - (a.rating || 0);
-            return new Date(b.createdAt) - new Date(a.createdAt);
-          });
-        } else if (!req.query.q && req.query.trending !== "true" && req.query.popular !== "true") {
-          for (let i = items.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [items[i], items[j]] = [items[j], items[i]];
-          }
         } else {
-          items.sort((a, b) => {
-            if (req.query.trending === "true") return (b.views || 0) - (a.views || 0);
-            if (req.query.popular === "true") return (b.rating || 0) - (a.rating || 0);
-            return new Date(b.createdAt) - new Date(a.createdAt);
-          });
+          // Fair subscription-tiered & anti-domination randomized ranking on every refresh/load
+          res.set("Cache-Control", "no-store");
+          items = rankCatalogForDiscovery(items, req.user);
         }
 
         const paginated = items.slice((page - 1) * limit, page * limit);
@@ -262,13 +211,30 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
         identifier = { _id: req.params.id };
       }
       const filter = { ...identifier, ...scopedFilter(req) };
-      if ((!req.user || req.user.role === "customer") && Model.modelName === "Shop") filter.status = "active";
-      if ((!req.user || req.user.role === "customer") && ["Product", "Service"].includes(Model.modelName)) {
-        filter.status = "active";
-        filter.shop = { $in: await Shop.find({ status: "active" }).distinct("_id") };
-      }
       let item = await Model.findOne(filter).populate(populate);
       if (!item) return res.status(404).json({ message: "Resource not found" });
+
+      const isAdmin = req.user?.role === "admin";
+      const itemOwnerId = String(item.owner?._id || item.owner || item.shop?.owner?._id || item.shop?.owner || "");
+      const isItemOwner = Boolean(req.user && itemOwnerId && String(req.user._id) === itemOwnerId);
+
+      if (!isAdmin && !isItemOwner) {
+        if (Model.modelName === "Shop") {
+          if (item.status !== "active") return res.status(404).json({ message: "Resource not found" });
+          const ownerActive = item.owner?._id ? await User.exists({ _id: item.owner._id, status: "active" }) : true;
+          if (!ownerActive) return res.status(404).json({ message: "Resource not found" });
+          if (Array.isArray(item.products)) item.products = item.products.filter((p) => !p || p.status === "active");
+          if (Array.isArray(item.services)) item.services = item.services.filter((s) => !s || s.status === "active");
+        }
+        if (["Product", "Service"].includes(Model.modelName)) {
+          if (item.status !== "active") return res.status(404).json({ message: "Resource not found" });
+          const shopId = item.shop?._id || item.shop;
+          const shopDoc = shopId ? await Shop.findById(shopId).select("status owner").lean() : null;
+          if (!shopDoc || shopDoc.status !== "active") return res.status(404).json({ message: "Resource not found" });
+          const ownerActive = shopDoc.owner ? await User.exists({ _id: shopDoc.owner, status: "active" }) : true;
+          if (!ownerActive) return res.status(404).json({ message: "Resource not found" });
+        }
+      }
       if (["Product", "Service"].includes(Model.modelName) && (!req.user || req.user.role === "customer")) {
         const viewedItem = await Model.findOneAndUpdate({ _id: item._id, status: "active" }, { $inc: { views: 1 } }, { new: true }).populate(populate);
         if (viewedItem) item = viewedItem;
@@ -321,8 +287,8 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
           slug: `${slug}-${new mongoose.Types.ObjectId().toString().slice(-6)}`,
           ownerName: req.user.name,
           email: input.email || req.user.email,
-          status: "active",
-          verified: false,
+          status: "pending",
+          verified: Boolean(req.user.isVerified),
           followers: [],
           products: [],
           services: [],
@@ -342,6 +308,8 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
       }
       if (["Product", "Service"].includes(Model.modelName) && req.user.role !== "admin") {
         input.owner = req.user.id || req.user._id;
+        // New owner-submitted products and services start under admin review
+        input.status = "pending";
         const allowedFields = Model.modelName === "Product"
           ? ["shop", "owner", "name", "description", "category", "images", "keywords", "condition", "price", "isNegotiable", "discount", "discountPrice", "stock", "deliveryAvailable", "offlinePurchase", "status"]
           : ["shop", "owner", "name", "description", "category", "images", "keywords", "price", "isNegotiable", "discount", "discountPrice", "durationMinutes", "serviceArea", "availability", "status"];
@@ -441,10 +409,19 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
         for (const key of Object.keys(changes)) if (!allowedFields.includes(key)) delete changes[key];
       }
       if (["Product", "Service"].includes(Model.modelName) && req.user.role !== "admin") {
+        const currentListing = await Model.findOne({ _id: req.params.id, ...scopedFilter(req) }).select("status");
+        if (!currentListing) return res.status(404).json({ message: "Resource not found or not editable" });
         const allowedFields = Model.modelName === "Product"
           ? ["name", "description", "category", "images", "keywords", "condition", "price", "isNegotiable", "discount", "discountPrice", "stock", "deliveryAvailable", "offlinePurchase"]
           : ["name", "description", "category", "images", "keywords", "price", "isNegotiable", "discount", "discountPrice", "durationMinutes", "serviceArea", "availability", "status"];
         for (const key of Object.keys(changes)) if (!allowedFields.includes(key)) delete changes[key];
+        // Owners cannot self-approve pending/banned listings or override moderation lock
+        if (["pending", "banned", "rejected"].includes(currentListing.status)) {
+          delete changes.status;
+          if (currentListing.status === "rejected") changes.status = "pending";
+        } else if (changes.status !== undefined && !["active", "draft", "archived"].includes(changes.status)) {
+          delete changes.status;
+        }
       }
       if (["Product", "Service"].includes(Model.modelName) && (changes.discountPrice !== undefined || changes.price !== undefined)) {
         const current = await Model.findOne({ _id: req.params.id, ...scopedFilter(req) }).select("price discountPrice");

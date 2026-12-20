@@ -10,7 +10,7 @@ import InboxSidebar from "./InboxSidebar";
 import ChatWindow from "./ChatWindow";
 import NewChatModal from "./NewChatModal";
 
-export default function ChatContainer() {
+export default function ChatContainer({ embedded = false }) {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const queryClient = useQueryClient();
@@ -219,31 +219,37 @@ export default function ChatContainer() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-3 py-6 sm:px-6 lg:px-8">
+    <div className={embedded ? "w-full min-w-0" : "mx-auto max-w-7xl px-2.5 py-4 sm:px-6 sm:py-6 lg:px-8"}>
       {/* Top Banner */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-extrabold uppercase tracking-widest text-emerald-700">
+      <div className={`${embedded ? "mb-3 hidden sm:flex" : "mb-3 sm:mb-4 flex"} flex-wrap items-center justify-between gap-2.5 sm:gap-3`}>
+        <div className="min-w-0">
+          <p className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-700 sm:text-xs">
             Neighborhood Real-Time Chat
           </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-forest">
+          <h1 className="text-xl font-extrabold text-forest sm:text-3xl">
             LocalSphere Inbox
           </h1>
         </div>
 
+        {user?.role === "admin" && (
+          <div className="inline-flex max-w-full items-center gap-1.5 rounded-xl bg-amber-100/90 border border-amber-300/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-2xs sm:gap-2 sm:rounded-2xl sm:px-3.5 sm:py-1.5 sm:text-xs">
+            <ShieldAlert size={14} className="shrink-0 text-amber-700" />
+            <span className="truncate">Admin Direct Inbox · Message Owners &amp; Customers directly</span>
+          </div>
+        )}
         {user?.role === "owner" && (
-          <div className="inline-flex items-center gap-2 rounded-2xl bg-emerald-100/90 border border-emerald-300/80 px-3.5 py-1.5 text-xs font-bold text-forest shadow-2xs">
-            <ShieldAlert size={14} className="text-emerald-700" />
-            <span>Store Owner Portal · Replies to customer inquiries</span>
+          <div className="inline-flex max-w-full items-center gap-1.5 rounded-xl bg-emerald-100/90 border border-emerald-300/80 px-2.5 py-1 text-[11px] font-bold text-forest shadow-2xs sm:gap-2 sm:rounded-2xl sm:px-3.5 sm:py-1.5 sm:text-xs">
+            <ShieldAlert size={14} className="shrink-0 text-emerald-700" />
+            <span className="truncate">Store Owner Portal · Replies to customer inquiries</span>
           </div>
         )}
       </div>
 
       {/* Main Split-Pane Shell */}
-      <div className="flex h-[calc(100vh-180px)] min-h-[580px] max-h-[820px] w-full overflow-hidden rounded-[28px] border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#111915] shadow-[0_16px_50px_-10px_rgba(22,42,32,0.07)]">
+      <div className="flex h-[calc(100dvh-132px)] min-h-[460px] md:h-[calc(100vh-180px)] md:min-h-[580px] max-h-[820px] w-full min-w-0 overflow-hidden rounded-2xl sm:rounded-[28px] border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#111915] shadow-[0_16px_50px_-10px_rgba(22,42,32,0.07)]">
         {/* Left Column: Inbox Sidebar */}
         <div
-          className={`h-full w-full md:w-[380px] shrink-0 ${selectedConversationId ? "hidden md:flex" : "flex"
+          className={`h-full w-full min-w-0 md:w-[380px] shrink-0 ${selectedConversationId ? "hidden md:flex" : "flex"
             }`}
         >
           <InboxSidebar
@@ -270,7 +276,7 @@ export default function ChatContainer() {
 
         {/* Right Column: Chat Window or Empty Splash */}
         <div
-          className={`h-full flex-1 ${!selectedConversationId ? "hidden md:flex" : "flex"
+          className={`h-full w-full min-w-0 flex-1 ${!selectedConversationId ? "hidden md:flex" : "flex"
             }`}
         >
           {selectedConversationId && currentParticipant ? (
@@ -304,7 +310,9 @@ export default function ChatContainer() {
                 Select a conversation
               </h3>
               <p className="mt-2 max-w-sm text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Choose a chat from the inbox on the left, or visit any neighborhood shop profile to message the shop owner directly.
+                {user?.role === "admin"
+                  ? "Choose a conversation on the left or click New Chat to message any Shop Owner or Customer directly."
+                  : "Choose a chat from the inbox on the left, or click New Chat to message a shop owner. For Admin support, use Live Support at the bottom of the website."}
               </p>
             </div>
           )}

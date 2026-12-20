@@ -6,6 +6,7 @@ import { Toaster } from "react-hot-toast";
 import { AuthProvider } from "./contexts/AuthContext";
 import { CartProvider } from "./contexts/CartContext";
 import { LiveLocationProvider } from "./contexts/LiveLocationContext";
+import { SupportChatProvider } from "./components/support/SupportChatContext";
 import App from "./App";
 import "./styles.css";
 
@@ -19,7 +20,9 @@ ReactDOM.createRoot(document.getElementById("root")).render(
       <AuthProvider>
         <LiveLocationProvider>
           <CartProvider>
-            <BrowserRouter><App /><Toaster position="top-right" toastOptions={{ duration: 3500 }} /></BrowserRouter>
+            <SupportChatProvider>
+              <BrowserRouter><App /><Toaster position="top-right" toastOptions={{ duration: 3500 }} /></BrowserRouter>
+            </SupportChatProvider>
           </CartProvider>
         </LiveLocationProvider>
       </AuthProvider>

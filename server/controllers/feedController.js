@@ -1,6 +1,8 @@
 import Post from "../models/Post.js";
 import Shop from "../models/Shop.js";
+import User from "../models/User.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { getBlockedOwnerIds } from "../utils/accountHelpers.js";
 
 export const createPost = asyncHandler(async (req, res) => {
   const shop = await Shop.findOne({ _id: req.body.shop, owner: req.user.id, status: "active" });
@@ -13,7 +15,12 @@ export const feed = asyncHandler(async (req, res) => {
   const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
   const limit = Math.min(30, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
   const followed = req.user?.following || [];
-  const filter = req.query.following === "true" ? { shop: { $in: followed } } : {};
+  const blockedOwnerIds = await getBlockedOwnerIds(User);
+  const activeShopIds = await Shop.find({ status: "active", owner: { $nin: blockedOwnerIds } }).distinct("_id");
+  const scopedShopIds = req.query.following === "true"
+    ? activeShopIds.filter((id) => followed.some((fId) => String(fId) === String(id)))
+    : activeShopIds;
+  const filter = { shop: { $in: scopedShopIds }, author: { $nin: blockedOwnerIds } };
   const [items, total] = await Promise.all([
     Post.find(filter)
       .populate("shop", "name slug logo coverImage verified district subDistrict area extendedAddress location shopType rating reviewCount")

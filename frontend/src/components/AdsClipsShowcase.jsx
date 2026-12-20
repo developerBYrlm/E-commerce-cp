@@ -1,671 +1,482 @@
-import { useState, useEffect, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
-  Play,
-  Pause,
-  Volume2,
-  VolumeX,
-  Heart,
-  MessageCircle,
-  Share2,
-  Sparkles,
-  X,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
-  ChevronDown,
-  ArrowLeft,
-  Store,
-  Flame,
+  Clapperboard,
   Eye,
+  Flame,
+  Heart,
+  MoreHorizontal,
+  MoreVertical,
+  Play,
+  Share2,
+  Sparkles,
+  Store,
+  ThumbsDown,
   Video,
-  Plus,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAuth } from "../contexts/AuthContext";
 import api from "../api/client";
-import { getImageUrl } from "../utils/imageUrl";
 import { VerifiedBadge } from "../utils/verification";
+import {
+  formatCompactCount,
+  getClipsRequestHeaders,
+  normalizeMediaUrl,
+  readStoredReactions,
+  writeStoredReactions,
+} from "../utils/clipsSession";
+const ClipsTheaterPlayer = lazy(() => import("./clips/ClipsTheaterPlayer"));
 
 export default function AdsClipsShowcase() {
   const { user } = useAuth();
-  const navigate = useNavigate();
-
-  // Load only real active campaign clips from localStorage (NO demo/fake clips)
-  // Active clips fetched from backend server API (aggregating all active campaigns from all owners)
+  const railRef = useRef(null);
   const [clips, setClips] = useState([]);
-
-  // Fetch active campaigns from backend API so all users & browsers (logged in or guests) see live ad clips
-  useEffect(() => {
-    let isMounted = true;
-    async function fetchCampaigns() {
-      try {
-        const res = await api.get("/campaigns");
-        const serverCampaigns = res.data?.campaigns || [];
-        if (serverCampaigns.length > 0 && isMounted) {
-          const userArea = (user?.address?.district || user?.address?.area || user?.district || "").toLowerCase().trim();
-          const mapped = serverCampaigns
-            .filter((c) => {
-              if (c.status !== "active") return false;
-              if (!c.videoUrl || typeof c.videoUrl !== "string" || c.videoUrl.trim().length === 0) return false;
-              if (c.targetArea && c.targetArea !== "সকল এলাকা" && userArea) {
-                const campArea = c.targetArea.toLowerCase().trim();
-                if (!campArea.includes(userArea) && !userArea.includes(campArea)) return false;
-              }
-              return true;
-            })
-            .map((c, idx) => ({
-              id: c.id || c._id || `camp-clip-${idx}`,
-              shopName: c.shopName || "RUPAYAN",
-              shopId: c.shop?._id || c.shop || "shop-main",
-              ownerId: c.owner?._id || c.owner || "owner-demo",
-              shopLogo: c.shopLogo || "",
-              verified: c.verified !== false,
-              title: c.title || c.name || "Special Neighborhood Offer",
-              caption: c.caption || "",
-              productName: c.target || "Featured Item",
-              productLink: "/shops",
-              videoUrl: c.videoUrl,
-              poster: c.poster || "",
-              likes: Number(c.likes || 0),
-              shares: Number(c.shares || 0),
-              views: Number(c.impressions || 0),
-              targetArea: c.targetArea || "সকল এলাকা",
-              status: "active",
-            }));
-          if (mapped.length > 0) {
-            setClips(mapped);
-          }
-        }
-      } catch (err) {
-        console.warn("Failed to load server campaigns, using fallback:", err);
-      }
-    }
-    fetchCampaigns();
-    return () => {
-      isMounted = false;
-    };
-  }, [user]);
-
-  // Sound muted state (default true for web autoplay compliance)
+  const [loading, setLoading] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
+  const [hoveredClipId, setHoveredClipId] = useState(null);
+  const [theaterClipId, setTheaterClipId] = useState(null);
+  const [cardMenuId, setCardMenuId] = useState(null);
+  const [reactionMap, setReactionMap] = useState(() => readStoredReactions());
 
-  // Track liked status per clip in localStorage
-  const [likedMap, setLikedMap] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("ls_clips_liked_map") || "{}");
-    } catch (e) {
-      return {};
-    }
-  });
-
-  // Full-screen Shorts/Clips Modal state
-  const [activeModalClipIndex, setActiveModalClipIndex] = useState(null);
-
-  // Navigate to Next Clip (Facebook Reels style scroll down)
-  const handleNextClip = () => {
-    if (activeModalClipIndex !== null && activeModalClipIndex < clips.length - 1) {
-      handleOpenClip(activeModalClipIndex + 1);
-    }
-  };
-
-  // Navigate to Previous Clip (Facebook Reels style scroll up)
-  const handlePrevClip = () => {
-    if (activeModalClipIndex !== null && activeModalClipIndex > 0) {
-      handleOpenClip(activeModalClipIndex - 1);
-    }
-  };
-
-  // Wheel and keyboard arrow navigation for Facebook Reels style one-after-another scrolling
   useEffect(() => {
-    if (activeModalClipIndex === null) return;
-
-    let wheelDebounce = false;
-    const handleKeyDown = (e) => {
-      if (e.key === "ArrowDown" || e.key === "PageDown") {
-        e.preventDefault();
-        handleNextClip();
-      } else if (e.key === "ArrowUp" || e.key === "PageUp") {
-        e.preventDefault();
-        handlePrevClip();
-      } else if (e.key === "Escape") {
-        setActiveModalClipIndex(null);
+    let mounted = true;
+    async function loadRankedShowcase() {
+      setLoading(true);
+      try {
+        const { data } = await api.get("/clips/feed?limit=12", {
+          headers: getClipsRequestHeaders(),
+        });
+        if (!mounted) return;
+        const list = Array.isArray(data?.clips) ? data.clips : [];
+        setClips(list);
+      } catch (err) {
+        console.warn("Unable to load ranked Clips showcase:", err);
+      } finally {
+        if (mounted) setLoading(false);
       }
-    };
-
-    const handleWheel = (e) => {
-      if (wheelDebounce) return;
-      if (e.deltaY > 30) {
-        wheelDebounce = true;
-        handleNextClip();
-        setTimeout(() => { wheelDebounce = false; }, 400);
-      } else if (e.deltaY < -30) {
-        wheelDebounce = true;
-        handlePrevClip();
-        setTimeout(() => { wheelDebounce = false; }, 400);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("wheel", handleWheel, { passive: true });
+    }
+    loadRankedShowcase();
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("wheel", handleWheel);
+      mounted = false;
     };
-  }, [activeModalClipIndex, clips.length]);
+  }, [user?._id]);
 
-  // Open modal and increment real view count on click (whenever video is opened on user screen)
-  const handleOpenClip = (index) => {
-    setActiveModalClipIndex(index);
-    const clip = clips[index];
-    if (!clip) return;
+  // Close compact card menu on outside tap
+  useEffect(() => {
+    if (!cardMenuId) return undefined;
+    const onDocClick = () => setCardMenuId(null);
+    window.addEventListener("click", onDocClick);
+    return () => window.removeEventListener("click", onDocClick);
+  }, [cardMenuId]);
 
-    // Increment view count in local state
+  function scrollRail(direction) {
+    if (!railRef.current) return;
+    const offset = direction === "right" ? 280 : -280;
+    railRef.current.scrollBy({ left: offset, behavior: "smooth" });
+  }
+
+  async function handleQuickReaction(e, clip) {
+    e.stopPropagation();
+    if (!clip?.id) return;
+    const current = readStoredReactions();
+    const prevType = current[clip.id] || null;
+    const removing = Boolean(prevType);
+    const nextMap = { ...current };
+    if (removing) delete nextMap[clip.id];
+    else nextMap[clip.id] = "love";
+
+    writeStoredReactions(nextMap);
+    setReactionMap(nextMap);
+
     setClips((prev) =>
-      prev.map((c) =>
-        c.id === clip.id ? { ...c, views: (c.views || 0) + 1 } : c
-      )
+      prev.map((item) => {
+        if (item.id !== clip.id) return item;
+        const nextTotal = removing ? Math.max(0, (item.likes || 0) - 1) : (item.likes || 0) + 1;
+        return { ...item, likes: nextTotal };
+      })
     );
 
-    // Call backend API to record view count persistently on server
-    if (clip.id) {
-      api.patch(`/campaigns/${clip.id}/interaction`, { action: "view" }).catch(() => {});
-    }
-  };
-
-  // Handle Like Button click
-  const handleToggleLike = (e, clipId) => {
-    e.stopPropagation();
-    const isCurrentlyLiked = Boolean(likedMap[clipId]);
-    const updatedMap = { ...likedMap, [clipId]: !isCurrentlyLiked };
-    setLikedMap(updatedMap);
     try {
-      localStorage.setItem("ls_clips_liked_map", JSON.stringify(updatedMap));
-    } catch (err) {}
+      const { data } = await api.patch(
+        `/campaigns/${clip.id}/interaction`,
+        removing
+          ? { action: "unreact", prevReactionType: prevType }
+          : { action: "react", reactionType: "love" },
+        { headers: getClipsRequestHeaders() }
+      );
+      if (data?.likes !== undefined) {
+        setClips((prev) =>
+          prev.map((item) =>
+            item.id === clip.id ? { ...item, likes: data.likes, reactions: data.reactions } : item
+          )
+        );
+      }
+    } catch {
+      // keep optimistic state
+    }
+  }
+
+  async function handleQuickShare(e, clip) {
+    e.stopPropagation();
+    const url = `${window.location.origin}/clips?clip=${encodeURIComponent(clip.id)}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: clip.title || clip.shopName || "LocalSphere Clip",
+          text: clip.caption || "Watch this Clip on LocalSphere",
+          url,
+        });
+      } catch {
+        // cancelled
+      }
+    } else {
+      navigator.clipboard?.writeText(url).catch(() => {});
+      toast.success("Clip link copied!");
+    }
 
     setClips((prev) =>
-      prev.map((c) =>
-        c.id === clipId
-          ? { ...c, likes: isCurrentlyLiked ? Math.max(0, c.likes - 1) : c.likes + 1 }
-          : c
-      )
+      prev.map((item) => (item.id === clip.id ? { ...item, shares: (item.shares || 0) + 1 } : item))
     );
+    api
+      .patch(`/campaigns/${clip.id}/interaction`, { action: "share" }, { headers: getClipsRequestHeaders() })
+      .catch(() => {});
+  }
 
-    // Call backend API to record like/unlike persistently on server
-    api.patch(`/campaigns/${clipId}/interaction`, { action: isCurrentlyLiked ? "unlike" : "like" }).catch(() => {});
-
-    if (!isCurrentlyLiked) {
-      toast.success("❤️ অ্যাড ক্লিপসটিতে লাইক দেওয়া হয়েছে!", { id: "clip-like" });
-    }
-  };
-
-  // Handle Share Button click (copies link without incrementing numeric counter)
-  const handleShare = (e, clip) => {
+  async function handleQuickHide(e, clip) {
     e.stopPropagation();
-    const shareUrl = window.location.origin + `?clip=${clip.id}`;
-
-    // Call backend API to record share interaction persistently on server
-    if (clip.id) {
-      api.patch(`/campaigns/${clip.id}/interaction`, { action: "share" }).catch(() => {});
-    }
-
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(shareUrl);
-      toast.success("🔗 অ্যাড ক্লিপস লিঙ্ক কপি করা হয়েছে!", { id: "clip-share" });
-    } else {
-      toast.success("🔗 ক্লিপস লিঙ্ক কপি করা হয়েছে!", { id: "clip-share" });
-    }
-  };
-
-  // Handle Direct Message to Owner (Counts as 1 Click for this ad)
-  const handleDirectMessage = (e, clip) => {
-    e.stopPropagation();
-
-    // Increment click count for this ad campaign on server
-    if (clip.id) {
-      api.patch(`/campaigns/${clip.id}/interaction`, { action: "click" }).catch(() => {});
-    }
-
-    if (!user) {
-      toast.error("শপ ওনারকে মেসেজ পাঠাতে দয়া করে সাইন-ইন করুন");
-      navigate("/login");
-      return;
-    }
-    navigate(`/messages?with=${clip.ownerId || "owner"}`);
-    toast.success(`💬 ${clip.shopName}-এর সাথে চ্যাট শুরু হচ্ছে...`);
-  };
-
-  const activeClip = activeModalClipIndex !== null ? clips[activeModalClipIndex] : null;
+    setCardMenuId(null);
+    setClips((prev) => prev.filter((item) => item.id !== clip.id));
+    toast("Clip hidden from your feed");
+    api
+      .post(
+        `/clips/${clip.id}/feedback`,
+        { action: "not_interested", reason: "Hidden from showcase" },
+        { headers: getClipsRequestHeaders() }
+      )
+      .catch(() => {});
+  }
 
   return (
-    <section className="relative z-10 mx-auto max-w-7xl px-5 py-6 sm:py-8 lg:px-8">
-      {/* Section Header (Clips Style) */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="relative grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-tr from-rose-500 via-pink-500 to-amber-500 text-white shadow-md shadow-pink-500/25">
-            <Flame size={20} className="animate-pulse" />
-            <span className="absolute -bottom-1 -right-1 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500 dark:border-slate-900" />
-          </div>
-          <div>
-            <h2 className="text-xl font-black tracking-tight text-forest dark:text-white sm:text-2xl">
-              Clips Ads
+    <section className="mx-auto max-w-7xl px-3 py-8 sm:px-6 lg:px-8 lg:py-12">
+      {/* Desktop Showcase Header (>= lg) */}
+      <div className="mb-6 hidden flex-wrap items-end justify-between gap-4 lg:mb-8 lg:flex">
+        <div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-forest/10 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-forest dark:bg-lime/15 dark:text-lime">
+            <Flame className="h-3.5 w-3.5" /> LocalSphere Clips
+          </span>
+          <h2 className="mt-2.5 text-2xl font-black tracking-tight text-slate-900 dark:text-white sm:text-3xl">
+            Trending Neighborhood Clips
+          </h2>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            Watch short 9:16 local shop spotlights, offers, and demos — ranked dynamically around your interests.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setIsMuted((m) => !m)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            {isMuted ? <VolumeX className="h-4 w-4 text-rose-500" /> : <Volume2 className="h-4 w-4 text-emerald-500" />}
+            <span>{isMuted ? "Preview Muted" : "Preview Audio On"}</span>
+          </button>
+
+          <Link
+            to="/clips"
+            className="inline-flex items-center gap-2 rounded-full bg-forest px-5 py-2.5 text-xs font-extrabold text-white shadow-md transition hover:opacity-95 dark:bg-lime dark:text-black"
+          >
+            <Clapperboard className="h-4 w-4" />
+            <span>Watch Full Clips</span>
+          </Link>
+        </div>
+      </div>
+
+      {/* Unified Rail Shell (Facebook Compact Horizontal Card Rail on < 1024px, Open 4-Col Grid on Desktop) */}
+      <div className="relative rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-sm dark:border-slate-800 dark:bg-[#242526] sm:p-4 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
+        {/* Compact Rail Header (< lg) matching Facebook strip */}
+        <div className="mb-3 flex items-center justify-between lg:hidden">
+          <div className="flex items-center gap-2">
+            <span className="grid h-7 w-7 place-items-center rounded-lg bg-forest text-lime dark:bg-lime dark:text-forest">
+              <Clapperboard className="h-4 w-4" />
+            </span>
+            <h2 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+              Clips
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              আপনার আশেপাশের ভেরিফাইড দোকান ও প্রোডাক্টের শর্ট ভিডিও বিজ্ঞাপন ও স্পেশাল অফার
-            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsMuted((m) => !m)}
+              aria-label={isMuted ? "Unmute previews" : "Mute previews"}
+              className="grid h-8 w-8 place-items-center rounded-full bg-slate-100 text-slate-700 transition hover:bg-slate-200 dark:bg-white/10 dark:text-slate-200"
+            >
+              {isMuted ? <VolumeX className="h-4 w-4 text-rose-500" /> : <Volume2 className="h-4 w-4 text-emerald-500" />}
+            </button>
+            <Link
+              to="/clips"
+              aria-label="Open full Clips theater"
+              className="grid h-8 w-8 place-items-center rounded-full bg-slate-100 text-slate-700 transition hover:bg-slate-200 dark:bg-white/10 dark:text-slate-200"
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </Link>
           </div>
         </div>
 
-        {clips.length > 0 && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsMuted(!isMuted)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              title={isMuted ? "Unmute Sound" : "Mute Sound"}
+        {loading ? (
+          <div className="flex gap-2.5 overflow-x-auto lg:grid lg:grid-cols-4 lg:gap-5">
+            {[0, 1, 2, 3].map((s) => (
+              <div
+                key={s}
+                className="aspect-[9/16] w-[138px] shrink-0 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-700 sm:w-[162px] md:w-[178px] lg:w-full lg:rounded-3xl"
+              />
+            ))}
+          </div>
+        ) : clips.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-8 text-center dark:border-slate-700 dark:bg-slate-900/50">
+            <Video className="mx-auto mb-3 h-9 w-9 text-forest/60 dark:text-lime/70" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">No active Clips yet</h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Shop owners and creators can publish vertical Clips from the Clips theater or Owner Dashboard.
+            </p>
+            <Link
+              to="/clips"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-forest px-5 py-2 text-xs font-bold text-white dark:bg-lime dark:text-black"
             >
-              {isMuted ? <VolumeX size={14} className="text-rose-500" /> : <Volume2 size={14} className="text-emerald-500" />}
-              <span>{isMuted ? "Sound Off" : "Sound On"}</span>
-            </button>
+              <Sparkles className="h-3.5 w-3.5" /> Open Clips Feed
+            </Link>
+          </div>
+        ) : (
+          <div className="relative">
+            {/* Compact Scroll Arrows (< lg horizontal carousel) */}
+            {clips.length > 2 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => scrollRail("left")}
+                  aria-label="Scroll clips left"
+                  className="absolute left-1.5 top-1/2 z-20 hidden -translate-y-1/2 place-items-center rounded-full border border-white/15 bg-black/55 p-2 text-white shadow-lg backdrop-blur-md transition hover:bg-black/75 sm:grid lg:hidden"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollRail("right")}
+                  aria-label="Scroll clips right"
+                  className="absolute right-1.5 top-1/2 z-20 grid -translate-y-1/2 place-items-center rounded-full border border-white/15 bg-black/55 p-2 text-white shadow-lg backdrop-blur-md transition hover:bg-black/75 lg:hidden"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </>
+            )}
+
+            {/* Side-by-Side Horizontal Strip on Mobile/Tablet (< lg) -> 4-Column Grid on Desktop (>= lg) */}
+            <div
+              ref={railRef}
+              className="flex flex-row gap-2.5 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:grid lg:grid-cols-4 lg:gap-5 lg:overflow-visible lg:pb-0"
+            >
+              {clips.map((clip, idx) => {
+                const isHearted = Boolean(reactionMap[clip.id]);
+                const isHovered = hoveredClipId === clip.id;
+                const shopHref = clip.shopId ? `/shops/${clip.shopSlug || clip.shopId}` : "/shops";
+                const desktopVisibility = idx >= 4 ? "lg:hidden" : "";
+
+                return (
+                  <article
+                    key={clip.id}
+                    onMouseEnter={() => setHoveredClipId(clip.id)}
+                    onMouseLeave={() => setHoveredClipId(null)}
+                    onClick={() => setTheaterClipId(clip.id)}
+                    className={`group relative aspect-[9/16] w-[140px] shrink-0 snap-start cursor-pointer overflow-hidden rounded-2xl bg-slate-950 shadow-md ring-1 ring-black/10 transition-transform duration-300 dark:ring-white/10 sm:w-[164px] md:w-[180px] lg:w-full lg:rounded-3xl lg:shadow-xl lg:hover:-translate-y-1 lg:hover:shadow-2xl ${desktopVisibility}`}
+                  >
+                    <video
+                      src={normalizeMediaUrl(clip.videoUrl)}
+                      poster={clip.posterUrl ? normalizeMediaUrl(clip.posterUrl) : undefined}
+                      muted={isMuted}
+                      autoPlay={isHovered}
+                      loop
+                      playsInline
+                      preload="metadata"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+
+                    {/* Top Controls: Compact Three-Dot (< lg) + Desktop View/Topic Badges (lg:) */}
+                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/65 via-black/20 to-transparent p-2 lg:p-3.5">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md lg:px-2.5 lg:py-1 lg:text-[11px]">
+                        <Eye className="h-3 w-3 text-lime lg:h-3.5 lg:w-3.5" />
+                        {formatCompactCount(clip.views || clip.impressions || 0)}
+                      </span>
+
+                      {clip.topics?.[0] && (
+                        <span className="hidden max-w-[140px] truncate rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-semibold text-white backdrop-blur-md lg:inline-block">
+                          {clip.topics[0]}
+                        </span>
+                      )}
+
+                      {/* Compact 3-Dot Quick Menu Button on Mobile/Tablet (< lg) matching Facebook strip */}
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="pointer-events-auto relative lg:hidden"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setCardMenuId((cur) => (cur === clip.id ? null : clip.id))}
+                          aria-label="Clip quick options"
+                          className="grid h-7 w-7 place-items-center rounded-full bg-black/55 text-white backdrop-blur-md transition hover:bg-black/80"
+                        >
+                          <MoreVertical className="h-3.5 w-3.5" />
+                        </button>
+
+                        {cardMenuId === clip.id && (
+                          <div className="absolute right-0 top-8 z-30 w-36 rounded-xl border border-white/15 bg-[#242526] p-1 text-left text-white shadow-xl">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                setCardMenuId(null);
+                                handleQuickShare(e, clip);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold hover:bg-white/10"
+                            >
+                              <Share2 className="h-3.5 w-3.5 text-lime" /> Share Clip
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleQuickHide(e, clip)}
+                              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-amber-300 hover:bg-white/10"
+                            >
+                              <ThumbsDown className="h-3.5 w-3.5" /> Not Interested
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Centered Play Pill on Hover (Desktop >= lg) */}
+                    <div className="pointer-events-none absolute inset-0 hidden items-center justify-center opacity-80 transition group-hover:opacity-100 lg:flex">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-transform duration-200 group-hover:scale-110">
+                        <Play className="ml-0.5 h-6 w-6 fill-white" />
+                      </div>
+                    </div>
+
+                    {/* Compact Bottom Overlay on Mobile/Tablet (< lg) */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-2.5 pt-10 text-white lg:hidden">
+                      <p className="truncate text-[11px] font-extrabold leading-tight">
+                        {clip.title || clip.shopName}
+                      </p>
+                      <div className="mt-1 flex items-center justify-between gap-1 text-[10px] text-white/85">
+                        <span className="flex min-w-0 items-center gap-1 truncate font-medium">
+                          <span className="truncate">{clip.shopName}</span>
+                          {clip.verified && <VerifiedBadge size={10} />}
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-0.5 font-bold">
+                          {isHearted ? "❤️" : "🤍"} {formatCompactCount(clip.likes || 0)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Full Bottom Metadata & Actions on Desktop (>= lg, strictly NO Comments / NO Saves) */}
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute inset-x-0 bottom-0 hidden bg-gradient-to-t from-black/90 via-black/55 to-transparent p-4 pt-16 text-white lg:block"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Link
+                          to={shopHref}
+                          className="flex min-w-0 flex-1 items-center gap-2 hover:underline"
+                        >
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/30 bg-white/15 text-xs font-bold">
+                            {clip.shopLogo ? (
+                              <img
+                                src={normalizeMediaUrl(clip.shopLogo)}
+                                alt={clip.shopName}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <span>{(clip.shopName || "L").slice(0, 1).toUpperCase()}</span>
+                            )}
+                          </div>
+                          <span className="truncate text-xs font-bold">{clip.shopName}</span>
+                          {clip.verified && <VerifiedBadge size={13} />}
+                        </Link>
+
+                        <Link
+                          to={shopHref}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold text-white backdrop-blur-md transition hover:bg-lime hover:text-black"
+                        >
+                          <Store className="h-3 w-3" /> Shop
+                        </Link>
+                      </div>
+
+                      <p className="mt-2 line-clamp-2 text-xs font-medium text-white/90">
+                        <span className="font-bold">{clip.title}</span>
+                        {clip.caption && clip.caption !== clip.title ? ` — ${clip.caption}` : ""}
+                      </p>
+
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/15 pt-2.5">
+                        <button
+                          type="button"
+                          onClick={(e) => handleQuickReaction(e, clip)}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-all active:scale-90 ${
+                            isHearted
+                              ? "bg-rose-500/25 text-white ring-1 ring-rose-400/70"
+                              : "bg-white/10 text-white hover:bg-white/20"
+                          }`}
+                        >
+                          {isHearted ? (
+                            <span className="text-sm leading-none animate-[bounce_0.45s_ease-out_1]">❤️</span>
+                          ) : (
+                            <Heart className="h-3.5 w-3.5" />
+                          )}
+                          <span>{formatCompactCount(clip.likes || 0)}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleQuickShare(e, clip)}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-bold text-white transition hover:bg-white/20"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                          <span>{formatCompactCount(clip.shares || 0)}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setTheaterClipId(clip.id)}
+                          className="inline-flex items-center gap-1 rounded-full bg-lime px-3 py-1 text-[11px] font-extrabold text-black transition hover:opacity-95"
+                        >
+                          Watch
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
 
-      {/* When there are active uploaded clips */}
-      {clips.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-2 md:grid-cols-4 sm:gap-5">
-          {clips.map((clip, index) => {
-            const isLiked = Boolean(likedMap[clip.id]);
-
-            return (
-              <div
-                key={clip.id}
-                onClick={() => handleOpenClip(index)}
-                className="group relative flex aspect-[9/16] cursor-pointer flex-col justify-between overflow-hidden rounded-3xl bg-slate-900 p-3 shadow-md transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-black/25 sm:p-4"
-              >
-                {/* HTML5 Autoplay Looping Video Preview (Does NOT increment view count on refresh) */}
-                <video
-                  src={clip.videoUrl}
-                  poster={clip.poster}
-                  autoPlay
-                  loop
-                  muted={isMuted}
-                  playsInline
-                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                />
-
-                {/* Gradient overlays */}
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-black/60" />
-
-                {/* Top Header Row on Card */}
-                <div className="relative z-10 flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300 backdrop-blur-md">
-                    <Sparkles size={11} className="text-amber-400" />
-                    <span>Sponsored</span>
-                  </span>
-
-                  <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-0.5 text-[10px] font-bold text-white/95 backdrop-blur-md border border-white/10">
-                    <Eye size={11} className="text-emerald-400" />
-                    <span>{(clip.views || 0).toLocaleString()}</span>
-                  </span>
-                </div>
-
-                {/* Center Play Indicator on Hover */}
-                <div className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-                  <span className="grid h-12 w-12 place-items-center rounded-full bg-white/30 text-white backdrop-blur-md transition-transform group-hover:scale-110">
-                    <Play size={22} className="ml-1 fill-white" />
-                  </span>
-                </div>
-
-                {/* Bottom Info & Action Buttons */}
-                <div className="relative z-10 flex items-end justify-between gap-2 pt-8">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/60 bg-white/20 text-xs font-bold text-white backdrop-blur-xs overflow-hidden">
-                        {clip.shopLogo ? (
-                          <img src={getImageUrl(clip.shopLogo)} alt="" className="h-full w-full object-cover" />
-                        ) : (
-                          <span>{clip.shopName.slice(0, 1)}</span>
-                        )}
-                      </span>
-                      <p className="truncate text-xs font-black text-white flex items-center gap-1 drop-shadow-sm">
-                        <span className="truncate">{clip.shopName}</span>
-                        {clip.verified && (
-                          <VerifiedBadge size={14} title="Verified Seller" />
-                        )}
-                      </p>
-                    </div>
-
-                    <h3 className="mt-1.5 line-clamp-2 text-xs font-extrabold leading-snug text-white/95 drop-shadow-sm group-hover:text-amber-300 transition-colors">
-                      {clip.title}
-                    </h3>
-                  </div>
-
-                  {/* Vertical Clips Action Column */}
-                  <div className="flex flex-col items-center gap-2.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => handleToggleLike(e, clip.id)}
-                      className="group/btn flex flex-col items-center transition-transform active:scale-125"
-                      title={isLiked ? "Unlike" : "Like"}
-                    >
-                      <span
-                        className={`grid h-8 w-8 place-items-center rounded-full backdrop-blur-md transition-all ${
-                          isLiked
-                            ? "bg-rose-600 text-white shadow-md shadow-rose-600/50"
-                            : "bg-black/50 text-white hover:bg-black/70"
-                        }`}
-                      >
-                        <Heart size={16} className={isLiked ? "fill-white" : ""} />
-                      </span>
-                      <span className="mt-0.5 text-[10px] font-black text-white drop-shadow-md">
-                        {clip.likes >= 1000 ? `${(clip.likes / 1000).toFixed(1)}k` : clip.likes}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => handleDirectMessage(e, clip)}
-                      className="group/btn flex flex-col items-center transition-transform active:scale-110"
-                      title="Chat with shop owner"
-                    >
-                      <span className="grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-emerald-600 hover:text-white transition-colors">
-                        <MessageCircle size={15} />
-                      </span>
-                      <span className="mt-0.5 text-[9px] font-bold text-white drop-shadow-md">Chat</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={(e) => handleShare(e, clip)}
-                      className="group/btn flex flex-col items-center transition-transform active:scale-110"
-                      title="Share clip link"
-                    >
-                      <span className="grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-white hover:text-slate-900 transition-colors">
-                        <Share2 size={15} />
-                      </span>
-                      <span className="mt-0.5 text-[9px] font-bold text-white drop-shadow-md">
-                        Share
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        /* Blank Placeholder Frames */
-        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-2 md:grid-cols-4 sm:gap-5">
-          {[1, 2, 3, 4].map((slotIdx) => (
-            <div
-              key={slotIdx}
-              className="group relative flex aspect-[9/16] flex-col items-center justify-center rounded-3xl border-2 border-dashed border-slate-200/90 bg-white/70 p-4 text-center shadow-xs transition-all hover:border-emerald-400 hover:bg-white dark:border-slate-700/80 dark:bg-slate-800/40"
-            >
-              <div className="grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 text-slate-400 transition-colors group-hover:bg-emerald-50 group-hover:text-emerald-600 dark:bg-slate-700/60 dark:text-slate-500">
-                <Video size={22} />
-              </div>
-              <h4 className="mt-3 text-xs font-bold text-slate-700 dark:text-slate-300">
-                Ads Clip Slot #{slotIdx}
-              </h4>
-              <p className="mt-1 text-[11px] text-slate-400">
-                খালি স্লট (ভিডিও আপলোড হলে এখানে দেখাবে)
-              </p>
-              {user?.role === "owner" && (
-                <Link
-                  to="/dashboard?tab=pro&proTab=ads"
-                  className="mt-3 inline-flex items-center gap-1 rounded-full bg-forest/10 px-3 py-1 text-[10px] font-bold text-forest transition hover:bg-forest hover:text-white dark:bg-emerald-950/40 dark:text-emerald-300"
-                >
-                  <Plus size={11} />
-                  <span>অ্যাড রান করুন</span>
-                </Link>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ===================== FULL SCREEN CLIPS MODAL ===================== */}
-      {activeClip && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 sm:p-5 backdrop-blur-md animate-fadeIn"
-          onClick={() => setActiveModalClipIndex(null)}
-        >
-          {/* Floating Facebook Reels / TikTok style Vertical Reel-switch buttons */}
-          <div className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-50 flex flex-col items-center gap-3 select-none">
-            {activeModalClipIndex > 0 && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handlePrevClip();
-                }}
-                className="grid h-11 w-11 place-items-center rounded-full bg-black/60 text-white backdrop-blur-md border border-white/20 shadow-xl transition-all hover:bg-emerald-600 hover:scale-110 active:scale-95"
-                title="Previous Reel (Scroll Up)"
-              >
-                <ChevronUp size={22} />
-              </button>
-            )}
-
-            {activeModalClipIndex < clips.length - 1 && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleNextClip();
-                }}
-                className="grid h-11 w-11 place-items-center rounded-full bg-black/60 text-white backdrop-blur-md border border-white/20 shadow-xl transition-all hover:bg-emerald-600 hover:scale-110 active:scale-95"
-                title="Next Reel (Scroll Down)"
-              >
-                <ChevronDown size={22} />
-              </button>
-            )}
-          </div>
-
-          {/* Previous Clip Button (Desktop Horizontal Left) */}
-          {activeModalClipIndex > 0 && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleOpenClip(Math.max(0, activeModalClipIndex - 1));
-              }}
-              className="absolute left-2 top-1/2 z-50 -translate-y-1/2 rounded-full bg-white/10 p-3 text-white backdrop-blur-md transition hover:bg-white/25 active:scale-95 sm:left-6 hidden md:grid"
-              title="Previous clip"
-            >
-              <ChevronLeft size={24} />
-            </button>
-          )}
-
-          {/* Next Clip Button (Desktop Horizontal Right) */}
-          {activeModalClipIndex < clips.length - 1 && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleOpenClip(Math.min(clips.length - 1, activeModalClipIndex + 1));
-              }}
-              className="absolute right-16 top-1/2 z-50 -translate-y-1/2 rounded-full bg-white/10 p-3 text-white backdrop-blur-md transition hover:bg-white/25 active:scale-95 sm:right-20 hidden md:grid"
-              title="Next clip"
-            >
-              <ChevronRight size={24} />
-            </button>
-          )}
-
-          {/* Vertical Modal Card - Fitted to Screen without Clipping */}
-          <div
-            className="relative flex h-[86vh] max-h-[760px] w-full max-w-[430px] flex-col justify-between overflow-hidden rounded-3xl bg-slate-950 shadow-2xl border border-white/15 my-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Ambient Blurred Video Background */}
-            <div className="absolute inset-0 overflow-hidden pointer-events-none select-none">
-              <video
-                src={activeClip.videoUrl}
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="h-full w-full object-cover blur-2xl opacity-40 scale-125"
-              />
-              <div className="absolute inset-0 bg-black/60" />
-            </div>
-
-            {/* Video Container - Fitted with object-contain so NO part of the video is cropped */}
-            <div className="absolute inset-0 flex items-center justify-center z-0">
-              <video
-                src={activeClip.videoUrl}
-                autoPlay
-                loop
-                muted={isMuted}
-                playsInline
-                className="h-full w-full object-contain"
-              />
-            </div>
-
-            {/* Modern High-Contrast Top Bar inside Modal */}
-            <div className="relative z-30 flex shrink-0 items-center justify-between border-b border-white/10 bg-black/80 px-4 py-3 backdrop-blur-md shadow-md">
-              {/* Back Button (English) */}
-              <button
-                type="button"
-                onClick={() => setActiveModalClipIndex(null)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs backdrop-blur-md transition hover:bg-white/30 active:scale-95"
-                title="Back"
-              >
-                <ArrowLeft size={16} />
-                <span>Back</span>
-              </button>
-
-              {/* Center Title Badge */}
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-white shadow-xs backdrop-blur-md border border-white/15">
-                <Sparkles size={12} className="text-amber-400" />
-                <span>Ads Clips</span>
-              </span>
-
-              {/* Right Controls: Sound Toggle + Close Button (English) */}
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsMuted(!isMuted)}
-                  className="grid h-8 w-8 place-items-center rounded-full bg-white/15 text-white backdrop-blur-md transition hover:bg-white/30 active:scale-95"
-                  title={isMuted ? "Unmute Sound" : "Mute Sound"}
-                >
-                  {isMuted ? <VolumeX size={15} className="text-rose-400" /> : <Volume2 size={15} className="text-emerald-400" />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveModalClipIndex(null)}
-                  className="grid h-8 w-8 place-items-center rounded-full bg-white/15 text-white backdrop-blur-md transition hover:bg-rose-600 hover:text-white active:scale-95"
-                  title="Close"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-
-            {/* Bottom Info & Action Controls */}
-            <div className="relative z-30 flex items-end justify-between p-5 pb-6 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
-              <div className="min-w-0 flex-1 pr-3">
-                <div className="flex items-center gap-2">
-                  <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20 text-white font-bold overflow-hidden border border-white/60">
-                    {activeClip.shopLogo ? (
-                      <img src={getImageUrl(activeClip.shopLogo)} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <span>{activeClip.shopName.slice(0, 1)}</span>
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1 text-sm font-black text-white truncate">
-                      <span>{activeClip.shopName}</span>
-                      {activeClip.verified && <VerifiedBadge size={16} title="Verified Seller" />}
-                    </p>
-                    <span className="text-[10px] text-emerald-300 font-bold">● Active Local Seller</span>
-                  </div>
-                </div>
-
-                <p className="mt-2 text-sm font-extrabold text-white leading-snug">
-                  {activeClip.title}
-                </p>
-                {activeClip.caption && (
-                  <p className="mt-1 line-clamp-2 text-xs text-white/80">
-                    {activeClip.caption}
-                  </p>
-                )}
-
-                {/* Direct Shop Link Button (English) */}
-                <div className="mt-3 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => handleDirectMessage(e, activeClip)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-emerald-900/40 transition hover:bg-emerald-500 active:scale-95"
-                  >
-                    <MessageCircle size={14} />
-                    <span>Send Message</span>
-                  </button>
-                  <Link
-                    to="/shops"
-                    onClick={() => setActiveModalClipIndex(null)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/20 active:scale-95"
-                  >
-                    <Store size={14} />
-                    <span>View Shop</span>
-                  </Link>
-                </div>
-              </div>
-
-              {/* Vertical Actions inside Modal (English) */}
-              <div className="flex flex-col items-center gap-3">
-                <button
-                  type="button"
-                  onClick={(e) => handleToggleLike(e, activeClip.id)}
-                  className="flex flex-col items-center transition-transform active:scale-125"
-                  title={likedMap[activeClip.id] ? "Unlike" : "Like"}
-                >
-                  <span
-                    className={`grid h-10 w-10 place-items-center rounded-full backdrop-blur-md transition-all ${
-                      likedMap[activeClip.id]
-                        ? "bg-rose-600 text-white shadow-lg shadow-rose-600/50"
-                        : "bg-black/60 text-white hover:bg-black/80"
-                    }`}
-                  >
-                    <Heart size={20} className={likedMap[activeClip.id] ? "fill-white" : ""} />
-                  </span>
-                  <span className="mt-1 text-xs font-black text-white drop-shadow">
-                    {activeClip.likes >= 1000 ? `${(activeClip.likes / 1000).toFixed(1)}k` : activeClip.likes}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => handleDirectMessage(e, activeClip)}
-                  className="flex flex-col items-center group transition-transform active:scale-110"
-                  title="Chat with seller"
-                >
-                  <span className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-white backdrop-blur-md hover:bg-emerald-600 hover:text-white transition-colors">
-                    <MessageCircle size={18} />
-                  </span>
-                  <span className="mt-1 text-xs font-bold text-white drop-shadow">
-                    Chat
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => handleShare(e, activeClip)}
-                  className="flex flex-col items-center group transition-transform active:scale-110"
-                  title="Share clip link"
-                >
-                  <span className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-white backdrop-blur-md hover:bg-white hover:text-slate-900 transition-colors">
-                    <Share2 size={18} />
-                  </span>
-                  <span className="mt-1 text-xs font-bold text-white drop-shadow">
-                    Share
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Full-Screen Responsive Clips Theater Modal when opened from Home */}
+      {theaterClipId && (
+        <Suspense fallback={<div className="fixed inset-0 z-[100] bg-[#18191A]" />}>
+          <ClipsTheaterPlayer
+            mode="modal"
+            initialClipId={theaterClipId}
+            initialClips={clips}
+            onClose={() => setTheaterClipId(null)}
+            onSyncExternalClip={(clipId, updatedClip) => {
+              setClips((prev) =>
+                prev.map((item) => (item.id === clipId ? { ...item, ...updatedClip } : item))
+              );
+              setReactionMap(readStoredReactions());
+            }}
+          />
+        </Suspense>
       )}
     </section>
   );

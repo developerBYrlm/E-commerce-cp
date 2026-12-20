@@ -107,16 +107,16 @@ export default function FindMePanel({ embedded = false }) {
   }
 
   return (
-    <div className={embedded ? "space-y-6" : "mx-auto max-w-7xl px-5 py-8 sm:py-12 lg:px-8 space-y-6"}>
+    <div className={embedded ? "space-y-4 sm:space-y-6" : "mx-auto max-w-7xl px-4 py-6 sm:px-5 sm:py-12 lg:px-8 space-y-5 sm:space-y-6"}>
       {/* Header & Permission Control Banner */}
-      <div className="overflow-hidden rounded-[30px] border border-forest/15 bg-[#eaf0e4] dark:bg-[#12231b] p-6 sm:p-8 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-5">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full bg-forest px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-lime">
+      <div className="overflow-hidden rounded-[24px] sm:rounded-[30px] border border-forest/15 bg-[#eaf0e4] dark:bg-[#12231b] p-4 sm:p-8 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-4 sm:gap-5">
+          <div className="max-w-2xl min-w-0">
+            <div className="inline-flex items-center gap-2 rounded-full bg-forest px-3 py-1 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-lime">
               <LocateFixed size={13} />
               <span>Customer Live Find Me</span>
             </div>
-            <h1 className="mt-3 text-3xl font-black tracking-tight text-forest sm:text-4xl">
+            <h1 className="mt-2.5 sm:mt-3 text-2xl sm:text-4xl font-black tracking-tight text-forest">
               Around Your Home, Live on Map.
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">

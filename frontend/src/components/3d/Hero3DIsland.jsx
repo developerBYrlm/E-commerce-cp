@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { io } from "socket.io-client";
 import {
   Sun,
   Moon,
@@ -11,9 +13,13 @@ import {
   ArrowRight,
   X,
   Compass,
+  Expand,
   ShoppingBag,
   Store,
   Package,
+  Phone,
+  ShieldCheck,
+  Truck,
   Wrench,
   Sparkles,
   ExternalLink,
@@ -24,6 +30,94 @@ import { useCart } from "../../contexts/CartContext";
 import { useCollection } from "../../hooks/useApi";
 import { getImageUrl } from "../../utils/imageUrl";
 import { VerifiedBadge, isVerified } from "../../utils/verification";
+import { DEFAULT_DELIVERY_PARTNERS } from "../../../../shared/deliveryPartners.js";
+
+const DIORAMA_VEHICLES = [
+  {
+    id: "red-car",
+    label: "Red Express Car",
+    vehicleType: "Express Parcel Sedan",
+    preferredKeys: ["steadfast", "ecourier", "redx"],
+    color: "#dc2626",
+    icon: "🚗",
+  },
+  {
+    id: "blue-car",
+    label: "Blue City Car",
+    vehicleType: "Metro Delivery Car",
+    preferredKeys: ["redx", "paperfly", "steadfast"],
+    color: "#2563eb",
+    icon: "🚙",
+  },
+  {
+    id: "yellow-car",
+    label: "Yellow Courier Cab",
+    vehicleType: "SME Express Cab",
+    preferredKeys: ["deliverytiger", "paperfly", "bangladeshpost"],
+    color: "#ca8a04",
+    icon: "🚕",
+  },
+  {
+    id: "cng-van",
+    label: "Neighborhood CNG Van",
+    vehicleType: "Local Zone Carrier",
+    preferredKeys: ["sundarban", "saparibahan", "paperfly"],
+    color: "#15803d",
+    icon: "🛺",
+  },
+  {
+    id: "delivery-bike",
+    label: "Rapid Delivery Bike",
+    vehicleType: "Two-Wheeler Rider",
+    preferredKeys: ["pathao", "ecourier", "steadfast"],
+    color: "#ea580c",
+    icon: "🏍️",
+  },
+];
+
+function getPartnerDomainFavicon(url) {
+  try {
+    const parsed = new URL(url);
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=64`;
+  } catch {
+    return "";
+  }
+}
+
+function assignVehicleDeliveryPartners(partners = []) {
+  const result = {};
+  if (!partners.length) return result;
+  const usedIndices = new Set();
+
+  for (let i = 0; i < DIORAMA_VEHICLES.length; i += 1) {
+    const vehicle = DIORAMA_VEHICLES[i];
+    let pickedIndex = -1;
+
+    for (const prefKey of vehicle.preferredKeys) {
+      const idx = partners.findIndex(
+        (p, pIdx) =>
+          !usedIndices.has(pIdx) &&
+          (String(p.key || "").toLowerCase() === prefKey ||
+            String(p.name || "").toLowerCase().includes(prefKey))
+      );
+      if (idx !== -1) {
+        pickedIndex = idx;
+        break;
+      }
+    }
+
+    if (pickedIndex === -1) {
+      pickedIndex = partners.findIndex((_, pIdx) => !usedIndices.has(pIdx));
+    }
+    if (pickedIndex === -1) {
+      pickedIndex = i % partners.length;
+    }
+
+    usedIndices.add(pickedIndex);
+    result[vehicle.id] = partners[pickedIndex];
+  }
+  return result;
+}
 
 // Shop & Landmark definitions mapped cleanly to website categories & 3D diorama positions
 const LANDMARKS = [
@@ -209,7 +303,10 @@ function extractSearchText(item) {
 
 function classifyItemToShopId(item, itemKind) {
   const primaryCat = (item.category?.name || "").toLowerCase();
-  const titleText = `${item.name || ""} ${primaryCat} ${item.shop?.name || ""}`.toLowerCase();
+  const shopCat = (item.shop?.category?.name || "").toLowerCase();
+  const multiCats = (item.categories || []).map((c) => (typeof c === "string" ? c : c?.name || "").toLowerCase());
+  const allCatNames = [primaryCat, shopCat, ...multiCats].filter(Boolean).join(" ");
+  const titleText = `${item.name || ""} ${allCatNames} ${item.shop?.name || ""}`.toLowerCase();
 
   // 1. Auto Mobile Services (checked early for car/bike services & automotive category)
   if (
@@ -221,8 +318,8 @@ function classifyItemToShopId(item, itemKind) {
 
   // 2. Furniture Services or Furniture Category
   if (
-    primaryCat === "furniture" ||
-    (itemKind === "service" && titleText.includes("furniture"))
+    allCatNames.includes("furniture") ||
+    /\b(furniture|bed|table|chair|sofa|desk|wardrobe|cabinet|almirah|couch|carpentry)\b/.test(titleText)
   ) {
     return "furniture";
   }
@@ -429,23 +526,47 @@ function createPinSprite(lm) {
 
 export default function Hero3DIsland({ shops: propShops, products: propProducts, services: propServices }) {
   const mountRef = useRef(null);
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const { addItem } = useCart();
 
   // Optional internal catalog fallback so Hero3DIsland stays self-contained even without props
-  const fallbackShopsQuery = useCollection("/shops", { limit: 50 }, { enabled: !propShops });
-  const fallbackProductsQuery = useCollection("/products", { limit: 50 }, { enabled: !propProducts });
-  const fallbackServicesQuery = useCollection("/services", { limit: 50 }, { enabled: !propServices });
+  const fallbackShopsQuery = useCollection("/shops", { limit: 100 }, { enabled: !propShops });
+  const fallbackProductsQuery = useCollection("/products", { limit: 100 }, { enabled: !propProducts });
+  const fallbackServicesQuery = useCollection("/services", { limit: 100 }, { enabled: !propServices });
+  const deliveryPartnersQuery = useCollection("/delivery-partners");
 
   const allShops = propShops || fallbackShopsQuery.data?.items || [];
   const allProducts = propProducts || fallbackProductsQuery.data?.items || [];
   const allServices = propServices || fallbackServicesQuery.data?.items || [];
 
   const [activeLandmark, setActiveLandmark] = useState(null);
+  const [activeVehicle, setActiveVehicle] = useState(null);
+  const [hoveredVehicle, setHoveredVehicle] = useState(null);
   const [boxTab, setBoxTab] = useState("items"); // 'items' | 'shops'
   const [timeOfDay, setTimeOfDay] = useState("day"); // 'day' | 'sunset' | 'night'
   const [autoRotate, setAutoRotate] = useState(true);
   const [hasInteracted, setHasInteracted] = useState(false);
+
+  useEffect(() => {
+    const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, { withCredentials: true });
+    socket.on("delivery-partners:updated", () => {
+      queryClient.invalidateQueries({ queryKey: ["/delivery-partners"] });
+    });
+    return () => socket.disconnect();
+  }, [queryClient]);
+
+  const activeDeliveryPartners = useMemo(() => {
+    if (deliveryPartnersQuery.isSuccess && Array.isArray(deliveryPartnersQuery.data?.items)) {
+      return deliveryPartnersQuery.data.items;
+    }
+    return DEFAULT_DELIVERY_PARTNERS;
+  }, [deliveryPartnersQuery.isSuccess, deliveryPartnersQuery.data]);
+
+  const vehiclePartnerMap = useMemo(
+    () => assignVehicleDeliveryPartners(activeDeliveryPartners),
+    [activeDeliveryPartners]
+  );
 
   const sceneRef = useRef(null);
   const cameraRef = useRef(null);
@@ -475,38 +596,75 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     ring.visible = true;
   }, [activeLandmark]);
 
-  // Compute shop-related real products, services, and local shops for the active landmark
+  // Compute 5 showcase items & matching shops for the active 3D landmark across all devices
   const shopShowcase = useMemo(() => {
     if (!activeLandmark) return { items: [], shops: [] };
+    const MAX_SHOWCASE_ITEMS = 5;
     const id = activeLandmark.id;
 
+    const tagProducts = allProducts.map((p) => ({ ...p, _kind: "product" }));
+    const tagServices = allServices.map((s) => ({ ...s, _kind: "service" }));
+    const catalogPool = [];
+    const maxLen = Math.max(tagProducts.length, tagServices.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (i < tagProducts.length) catalogPool.push(tagProducts[i]);
+      if (i < tagServices.length) catalogPool.push(tagServices[i]);
+    }
+
     if (id === "home") {
-      const featuredProducts = [...allProducts]
-        .sort((a, b) => Number(Boolean(b.discountPrice)) - Number(Boolean(a.discountPrice)))
-        .slice(0, 6)
-        .map((p) => ({ ...p, _kind: "product" }));
-      const featuredServices = allServices.slice(0, 2).map((s) => ({ ...s, _kind: "service" }));
+      const sortedProducts = [...tagProducts].sort(
+        (a, b) => Number(Boolean(b.discountPrice)) - Number(Boolean(a.discountPrice))
+      );
+      const selected = [
+        ...sortedProducts.slice(0, 3),
+        ...tagServices.slice(0, 2),
+      ];
+      const seenIds = new Set(selected.map((it) => String(it._id)));
+      for (const candidate of [...sortedProducts, ...tagServices]) {
+        if (selected.length >= MAX_SHOWCASE_ITEMS) break;
+        const cid = String(candidate._id);
+        if (!seenIds.has(cid)) {
+          seenIds.add(cid);
+          selected.push(candidate);
+        }
+      }
       return {
-        items: [...featuredProducts, ...featuredServices],
-        shops: allShops.slice(0, 6),
+        items: selected.slice(0, MAX_SHOWCASE_ITEMS),
+        shops: allShops.slice(0, MAX_SHOWCASE_ITEMS),
       };
     }
 
-    const matchedProducts = allProducts
-      .filter((p) => classifyItemToShopId(p, "product") === id)
-      .map((p) => ({ ...p, _kind: "product" }));
+    const matchedProducts = tagProducts.filter((p) => classifyItemToShopId(p, "product") === id);
+    const matchedServices = tagServices.filter((s) => {
+      if (id === "services") return classifyItemToShopId(s, "service") !== "auto-service";
+      return classifyItemToShopId(s, "service") === id;
+    });
 
-    const matchedServices = allServices
-      .filter((s) => {
-        if (id === "services") return classifyItemToShopId(s, "service") !== "auto-service";
-        return classifyItemToShopId(s, "service") === id;
-      })
-      .map((s) => ({ ...s, _kind: "service" }));
+    // Interleave matched products and services so both appear when available, capped at 5
+    const primaryMatches = [];
+    const matchMax = Math.max(matchedProducts.length, matchedServices.length);
+    for (let i = 0; i < matchMax; i++) {
+      if (i < matchedProducts.length) primaryMatches.push(matchedProducts[i]);
+      if (i < matchedServices.length) primaryMatches.push(matchedServices[i]);
+    }
+
+    const showcaseItems = primaryMatches.slice(0, MAX_SHOWCASE_ITEMS);
+    if (showcaseItems.length < MAX_SHOWCASE_ITEMS && catalogPool.length > 0) {
+      const seenIds = new Set(showcaseItems.map((it) => String(it._id)));
+      for (const candidate of catalogPool) {
+        if (showcaseItems.length >= MAX_SHOWCASE_ITEMS) break;
+        const cid = String(candidate._id);
+        if (!seenIds.has(cid)) {
+          seenIds.add(cid);
+          showcaseItems.push({ ...candidate, _supplemental: true });
+        }
+      }
+    }
 
     const matchedShops = allShops.filter((shop) => shopMatchesLandmark(shop, id));
 
     return {
-      items: [...matchedProducts, ...matchedServices],
+      items: showcaseItems,
       shops: matchedShops,
     };
   }, [activeLandmark, allProducts, allServices, allShops]);
@@ -515,6 +673,10 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     (e, product) => {
       e.preventDefault();
       e.stopPropagation();
+      if (user?.role === "admin" || user?.role === "owner") {
+        toast.error("Cart is disabled for Shop Owner and Admin accounts");
+        return;
+      }
       if (!user) {
         toast.error("Please sign in to add products to your cart");
         return;
@@ -1467,14 +1629,37 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     const cngVeh = createCNG();
     const deliveryBike = createDeliveryBike(mats.carRed);
 
+    const addVehicleHitbox = (group, w, h, d) => {
+      const hitMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshBasicMaterial({
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          colorWrite: false,
+        })
+      );
+      hitMesh.position.y = h * 0.5;
+      group.add(hitMesh);
+    };
+
+    addVehicleHitbox(redCar.car, 1.9, 1.6, 3.0);
+    addVehicleHitbox(blueCar.car, 1.9, 1.6, 3.0);
+    addVehicleHitbox(yellowCar.car, 1.9, 1.6, 3.0);
+    addVehicleHitbox(cngVeh.car, 1.7, 1.7, 2.5);
+    addVehicleHitbox(deliveryBike.car, 1.2, 1.7, 2.1);
+
     const fleet = [
-      { mesh: redCar.car, wheels: redCar.wheels, progress: 0.05, speed: 0.032 },
-      { mesh: blueCar.car, wheels: blueCar.wheels, progress: 0.35, speed: 0.034 },
-      { mesh: yellowCar.car, wheels: yellowCar.wheels, progress: 0.68, speed: 0.03 },
-      { mesh: cngVeh.car, wheels: cngVeh.wheels, progress: 0.5, speed: 0.027 },
-      { mesh: deliveryBike.car, wheels: deliveryBike.wheels, progress: 0.85, speed: 0.04 },
+      { mesh: redCar.car, wheels: redCar.wheels, progress: 0.05, speed: 0.032, meta: DIORAMA_VEHICLES[0] },
+      { mesh: blueCar.car, wheels: blueCar.wheels, progress: 0.35, speed: 0.034, meta: DIORAMA_VEHICLES[1] },
+      { mesh: yellowCar.car, wheels: yellowCar.wheels, progress: 0.68, speed: 0.03, meta: DIORAMA_VEHICLES[2] },
+      { mesh: cngVeh.car, wheels: cngVeh.wheels, progress: 0.5, speed: 0.027, meta: DIORAMA_VEHICLES[3] },
+      { mesh: deliveryBike.car, wheels: deliveryBike.wheels, progress: 0.85, speed: 0.04, meta: DIORAMA_VEHICLES[4] },
     ];
-    fleet.forEach((v) => vehicleGroup.add(v.mesh));
+    fleet.forEach((v) => {
+      v.mesh.userData.vehicle = v.meta;
+      vehicleGroup.add(v.mesh);
+    });
     animatedRefs.current.fleet = fleet;
 
     // ========================================================
@@ -1535,13 +1720,13 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     animatedRefs.current.pinObjects = pinObjects;
 
     // ========================================================
-    // 16. CLICK & HOVER RAYCASTING FOR ALL 3D SHOPS + PINS
+    // 16. CLICK & HOVER RAYCASTING FOR ALL 3D SHOPS + PINS + VEHICLES
     // ========================================================
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
-    const interactiveTargets = [...pinsGroup.children, ...clickableBuildings];
+    const interactiveTargets = [...pinsGroup.children, ...clickableBuildings, ...vehicleGroup.children];
 
-    const findLandmarkHit = (clientX, clientY) => {
+    const findInteractiveHit = (clientX, clientY) => {
       const rect = renderer.domElement.getBoundingClientRect();
       mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -1549,14 +1734,21 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
       const hits = raycaster.intersectObjects(interactiveTargets, true);
       if (hits.length === 0) return null;
       let node = hits[0].object;
-      while (node && !node.userData?.landmark && node.parent) {
+      while (node && !node.userData?.landmark && !node.userData?.vehicle && node.parent) {
         node = node.parent;
       }
-      return node?.userData?.landmark || null;
+      if (node?.userData?.vehicle) {
+        return { kind: "vehicle", data: node.userData.vehicle };
+      }
+      if (node?.userData?.landmark) {
+        return { kind: "landmark", data: node.userData.landmark };
+      }
+      return null;
     };
 
     let downX = 0;
     let downY = 0;
+    let lastHoveredVehicleId = null;
     const onPointerDown = (e) => {
       downX = e.clientX;
       downY = e.clientY;
@@ -1565,17 +1757,28 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     const onPointerUp = (e) => {
       // Distinguish tap/click from camera drag
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
-      const lm = findLandmarkHit(e.clientX, e.clientY);
-      if (lm) {
-        setActiveLandmark(lm);
+      const hit = findInteractiveHit(e.clientX, e.clientY);
+      if (hit?.kind === "vehicle") {
+        setActiveLandmark(null);
+        setActiveVehicle(hit.data);
+        setHasInteracted(true);
+        setAutoRotate(false);
+      } else if (hit?.kind === "landmark") {
+        setActiveVehicle(null);
+        setActiveLandmark(hit.data);
         setHasInteracted(true);
         setAutoRotate(false);
       }
     };
 
     const onPointerMove = (e) => {
-      const lm = findLandmarkHit(e.clientX, e.clientY);
-      renderer.domElement.style.cursor = lm ? "pointer" : "grab";
+      const hit = findInteractiveHit(e.clientX, e.clientY);
+      renderer.domElement.style.cursor = hit ? "pointer" : "grab";
+      const nextVehicleId = hit?.kind === "vehicle" ? hit.data.id : null;
+      if (nextVehicleId !== lastHoveredVehicleId) {
+        lastHoveredVehicleId = nextVehicleId;
+        setHoveredVehicle(hit?.kind === "vehicle" ? hit.data : null);
+      }
     };
 
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
@@ -1707,26 +1910,39 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
   }, []);
 
   return (
-    <div className="relative select-none transition-all duration-300 mx-auto h-[540px] w-full max-w-[700px] sm:h-[600px] lg:h-[640px]">
+    <div
+      className={`relative select-none transition-all duration-300 mx-auto w-full max-w-[700px] sm:h-[600px] lg:h-[640px] ${
+        activeLandmark || activeVehicle ? "h-[560px]" : "h-[380px]"
+      }`}
+    >
       {/* 3D WebGL Canvas */}
       <div
         ref={mountRef}
-        className="h-full w-full overflow-hidden bg-[#F8F9FA] ring-1 ring-forest/10 cursor-grab active:cursor-grabbing transition-colors duration-500 shadow-2xl rounded-[36px]"
+        className="h-full w-full overflow-hidden bg-[#F8F9FA] ring-1 ring-forest/10 cursor-grab active:cursor-grabbing transition-colors duration-500 shadow-2xl rounded-[24px] sm:rounded-[36px]"
       />
 
-      {/* Top Left Status Pill */}
-      <div className="pointer-events-none absolute left-4 top-4 z-10 flex items-center gap-2 rounded-full border border-forest/10 bg-white/92 px-3.5 py-1.5 shadow-sm backdrop-blur-md">
-        <span className="relative flex h-2 w-2">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+      {/* Top Left Clickable Blinking Pill -> Opens Full 3D Metropolis World */}
+      <Link
+        to="/city-3d"
+        data-testid="explore-3d-city-link"
+        title="Click to open the full interactive 3D City World"
+        className="group absolute left-3 top-3 sm:left-4 sm:top-4 z-20 flex items-center gap-1.5 sm:gap-2 rounded-full border-2 border-emerald-400/80 bg-white/96 px-2.5 py-1 sm:px-3.5 sm:py-1.5 shadow-[0_0_20px_rgba(16,185,129,0.45)] backdrop-blur-md transition-all duration-300 hover:scale-105 hover:border-lime hover:bg-forest hover:text-white animate-pulse hover:animate-none"
+      >
+        <span className="relative flex h-2.5 w-2.5 shrink-0">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-90" />
+          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-200" />
         </span>
-        <span className="text-xs font-extrabold text-forest tracking-tight">
+        <span className="text-[10px] sm:text-xs font-extrabold tracking-tight text-forest group-hover:text-white">
           3D Neighborhood Diorama · Live
         </span>
-      </div>
+        <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-white group-hover:bg-lime group-hover:text-forest transition">
+          <Expand size={9} />
+          <span className="hidden sm:inline">3D City</span>
+        </span>
+      </Link>
 
       {/* Top Right Controls (Day / Sunset / Night) */}
-      <div className="absolute right-4 top-4 z-10 flex items-center gap-1.5">
+      <div className="absolute right-3 top-3 sm:right-4 sm:top-4 z-10 flex items-center gap-1.5">
         <div className="flex items-center gap-1 rounded-full border border-forest/10 bg-white/92 p-1 shadow-sm backdrop-blur-md">
           <button
             type="button"
@@ -1768,12 +1984,12 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
       </div>
 
       {/* Bottom Control Dock */}
-      <div className="absolute bottom-4 inset-x-4 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <div className="absolute bottom-3 inset-x-3 sm:bottom-4 sm:inset-x-4 z-10 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="flex items-center gap-1.5 pointer-events-auto">
           <button
             type="button"
             onClick={() => setAutoRotate((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition shadow-sm backdrop-blur-md ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 sm:px-3.5 sm:py-1.5 text-[11px] sm:text-xs font-bold transition shadow-sm backdrop-blur-md ${
               autoRotate
                 ? "bg-forest text-lime shadow-forest/20"
                 : "border border-forest/15 bg-white/90 text-forest hover:bg-forest hover:text-white"
@@ -1785,27 +2001,39 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
           <button
             type="button"
             onClick={handleResetCamera}
-            className="inline-flex items-center gap-1 rounded-full border border-forest/15 bg-white/90 px-3.5 py-1.5 text-xs font-semibold text-forest shadow-sm backdrop-blur-md transition hover:bg-forest hover:text-white"
+            className="inline-flex items-center gap-1 rounded-full border border-forest/15 bg-white/90 px-3 py-1 sm:px-3.5 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-forest shadow-sm backdrop-blur-md transition hover:bg-forest hover:text-white"
           >
             <Compass size={13} /> Reset View
           </button>
         </div>
 
         <span className="rounded-full bg-white/85 px-3 py-1 text-[11px] font-semibold text-forest/80 backdrop-blur-md shadow-xs hidden sm:inline-block">
-          🔍 Click any Shop · Scroll to Zoom
+          🔍 Click any Shop or Vehicle · Scroll to Zoom
         </span>
       </div>
 
+      {/* Live Hover Preview Pill for 3D Vehicles */}
+      {hoveredVehicle && !activeVehicle && !activeLandmark && (
+        <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full border border-emerald-300/70 bg-white/95 px-3.5 py-1.5 text-xs font-extrabold text-forest shadow-lg backdrop-blur-md">
+          <span>{hoveredVehicle.icon}</span>
+          <span>{hoveredVehicle.label}</span>
+          <span className="text-slate-300">·</span>
+          <span className="text-emerald-700">
+            {vehiclePartnerMap[hoveredVehicle.id]?.name || "Delivery Partner"}
+          </span>
+        </div>
+      )}
+
       {/* MINIMAL SHOP SHOWCASE DRAWER MATCHING WEBSITE DESIGN */}
       {activeLandmark && (
-        <div className="absolute right-3 top-14 bottom-14 z-30 w-[calc(100%-24px)] sm:w-[345px] flex flex-col overflow-hidden rounded-[26px] border border-forest/15 bg-white/96 text-forest shadow-2xl shadow-forest/15 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/10 dark:bg-slate-900/96 dark:text-white animate-in fade-in slide-in-from-right-4 duration-200">
+        <div className="absolute inset-2 sm:inset-auto sm:right-3 sm:top-3 sm:bottom-12 z-30 sm:w-[355px] flex flex-col overflow-hidden rounded-[20px] sm:rounded-[26px] border border-forest/15 bg-white/96 text-forest shadow-2xl shadow-forest/15 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/10 dark:bg-slate-900/96 dark:text-white animate-in fade-in slide-in-from-right-4 duration-200">
           {/* Minimal Panel Header */}
-          <div className="border-b border-slate-100 bg-[#f5f8f2]/90 px-4 py-3.5 dark:border-white/10 dark:bg-slate-800/70">
+          <div className="border-b border-slate-100 bg-[#f5f8f2]/90 px-3.5 py-2.5 dark:border-white/10 dark:bg-slate-800/70">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span
-                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white shadow-2xs"
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs"
                     style={{ backgroundColor: activeLandmark.badgeColor }}
                   >
                     {activeLandmark.icon} {activeLandmark.category}
@@ -1814,10 +2042,10 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                     {activeLandmark.rating}
                   </span>
                 </div>
-                <h3 className="mt-1.5 truncate text-base font-black tracking-tight text-forest dark:text-white">
+                <h3 className="mt-1 truncate text-sm sm:text-base font-black tracking-tight text-forest dark:text-white">
                   {activeLandmark.name}
                 </h3>
-                <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
+                <p className="mt-0.5 line-clamp-1 text-[11px] leading-snug text-slate-600 dark:text-slate-300">
                   {activeLandmark.desc}
                 </p>
               </div>
@@ -1832,11 +2060,11 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
             </div>
 
             {/* Clean Single-Line Sub-Tabs (No Multi-Line Wrapping) */}
-            <div className="mt-3 flex items-center gap-2">
+            <div className="mt-2 flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setBoxTab("items")}
-                className={`flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                className={`flex-1 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold transition ${
                   boxTab === "items"
                     ? "bg-forest text-lime shadow-sm"
                     : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-emerald-50 hover:text-forest dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
@@ -1847,7 +2075,7 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
               <button
                 type="button"
                 onClick={() => setBoxTab("shops")}
-                className={`flex-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                className={`flex-1 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold transition ${
                   boxTab === "shops"
                     ? "bg-forest text-lime shadow-sm"
                     : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-emerald-50 hover:text-forest dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
@@ -1858,8 +2086,8 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
             </div>
           </div>
 
-          {/* Scrollable Catalog Body (overflow-x-hidden prevents horizontal scrollbar) */}
-          <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-2.5 bg-cream/40 dark:bg-slate-900/40">
+          {/* Scrollable Catalog Body (sized so all 5 cards fit visibly across devices) */}
+          <div className="flex-1 overflow-y-auto overflow-x-hidden p-2.5 space-y-1.5 bg-cream/40 dark:bg-slate-900/40">
             {boxTab === "items" ? (
               shopShowcase.items.length > 0 ? (
                 shopShowcase.items.map((item) => {
@@ -1876,12 +2104,12 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                   return (
                     <div
                       key={item._id}
-                      className="group rounded-2xl border border-slate-200/80 bg-white p-2.5 text-slate-900 shadow-2xs transition hover:border-emerald-500/40 hover:shadow-md dark:border-white/10 dark:bg-slate-800/90 dark:text-white"
+                      className="group rounded-2xl border border-slate-200/80 bg-white p-1.5 sm:p-2 text-slate-900 shadow-2xs transition hover:border-emerald-500/40 hover:shadow-md dark:border-white/10 dark:bg-slate-800/90 dark:text-white"
                     >
-                      <div className="flex items-start gap-2.5">
+                      <div className="flex items-center gap-2 sm:gap-2.5">
                         <Link
                           to={route}
-                          className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-cream border border-slate-100 grid place-items-center dark:bg-slate-700 dark:border-white/10"
+                          className="relative h-11 w-11 sm:h-12 sm:w-12 shrink-0 overflow-hidden rounded-xl bg-cream border border-slate-100 grid place-items-center dark:bg-slate-700 dark:border-white/10"
                         >
                           {imgSrc ? (
                             <img
@@ -1890,9 +2118,9 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                             />
                           ) : isService ? (
-                            <Wrench size={19} className="text-emerald-700 dark:text-lime" />
+                            <Wrench size={17} className="text-emerald-700 dark:text-lime" />
                           ) : (
-                            <Package size={19} className="text-emerald-700 dark:text-lime" />
+                            <Package size={17} className="text-emerald-700 dark:text-lime" />
                           )}
                         </Link>
 
@@ -1918,11 +2146,16 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
 
                           <p className="mt-0.5 truncate text-[10px] font-semibold text-slate-500 flex items-center gap-1 dark:text-slate-400">
                             <Store size={10} className="text-emerald-600 shrink-0 dark:text-emerald-400" />
-                            <span className="truncate">{item.shop?.name || activeLandmark.name}</span>
+                            <span className="truncate">
+                              {item.shop?.name || activeLandmark.name}
+                              {user?.role === "admin" && (item.owner?.name || item.shop?.ownerName || item.shop?.owner?.name)
+                                ? ` · Owner: ${item.owner?.name || item.shop?.ownerName || item.shop?.owner?.name}`
+                                : ""}
+                            </span>
                             {isVerified(item.shop) && <VerifiedBadge size={10} />}
                           </p>
 
-                          <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="mt-1 flex flex-wrap items-center justify-between gap-1">
                             <div className="flex flex-wrap items-baseline gap-1 min-w-0">
                               <span className="text-xs font-black text-forest dark:text-lime whitespace-nowrap">
                                 {Number(effectivePrice) > 0
@@ -1941,20 +2174,20 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">
-                              {!isService && Number(effectivePrice) > 0 && user?.role !== "owner" && (
+                              {!isService && Number(effectivePrice) > 0 && (!user || user.role === "customer") && (
                                 <button
                                   type="button"
                                   onClick={(e) => handleQuickAddCart(e, item)}
-                                  className="inline-flex items-center gap-1 rounded-full bg-forest px-2.5 py-1 text-[10px] font-bold text-lime hover:bg-emerald-800 transition whitespace-nowrap"
+                                  className="inline-flex items-center gap-1 rounded-full bg-forest px-2 py-0.5 text-[10px] font-bold text-lime hover:bg-emerald-800 transition whitespace-nowrap"
                                 >
                                   <ShoppingBag size={10} /> + Cart
                                 </button>
                               )}
                               <Link
                                 to={route}
-                                className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-forest hover:bg-lime/50 transition whitespace-nowrap dark:bg-slate-700 dark:text-slate-100"
+                                className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-forest hover:bg-lime/50 transition whitespace-nowrap dark:bg-slate-700 dark:text-slate-100"
                               >
-                                {isService ? "Book" : "View"} <ArrowRight size={10} />
+                                {isService && (!user || user.role === "customer") ? "Book" : "View"} <ArrowRight size={10} />
                               </Link>
                             </div>
                           </div>
@@ -2011,10 +2244,10 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
           </div>
 
           {/* Minimal Panel Footer */}
-          <div className="border-t border-slate-100 bg-white/95 p-3 dark:border-white/10 dark:bg-slate-900">
+          <div className="border-t border-slate-100 bg-white/95 p-2.5 dark:border-white/10 dark:bg-slate-900">
             <Link
               to={activeLandmark.link}
-              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-forest px-4 py-2 text-xs font-extrabold text-lime shadow-md transition hover:bg-forest/90"
+              className="flex w-full items-center justify-center gap-1.5 rounded-full bg-forest px-4 py-1.5 text-xs font-extrabold text-lime shadow-md transition hover:bg-forest/90"
             >
               Explore All {activeLandmark.name} <ArrowRight size={13} />
             </Link>
@@ -2022,11 +2255,187 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
         </div>
       )}
 
+      {/* VEHICLE DELIVERY PARTNER CARD OVERLAY */}
+      {activeVehicle && (
+        <div
+          data-testid="vehicle-delivery-drawer"
+          className="absolute inset-2 sm:inset-auto sm:right-3 sm:top-3 sm:bottom-12 z-30 sm:w-[355px] flex flex-col overflow-hidden rounded-[20px] sm:rounded-[26px] border border-forest/15 bg-white/96 text-forest shadow-2xl shadow-forest/15 backdrop-blur-xl ring-1 ring-black/5 dark:border-white/10 dark:bg-slate-900/96 dark:text-white animate-in fade-in slide-in-from-right-4 duration-200"
+        >
+          <div className="border-b border-slate-100 bg-[#f5f8f2]/90 px-4 py-3 dark:border-white/10 dark:bg-slate-800/70">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-2xs"
+                  style={{ backgroundColor: activeVehicle.color }}
+                >
+                  <span>{activeVehicle.icon}</span>
+                  <span>{activeVehicle.vehicleType}</span>
+                </span>
+                <h3 className="mt-1.5 truncate text-sm sm:text-base font-black tracking-tight text-forest dark:text-white">
+                  {activeVehicle.label}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-300">
+                  Assigned Live Delivery Platform
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveVehicle(null)}
+                aria-label="Close delivery vehicle details"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white text-slate-500 shadow-2xs ring-1 ring-slate-200/80 hover:bg-forest hover:text-white transition dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-cream/40 dark:bg-slate-900/40">
+            {(() => {
+              const partner = vehiclePartnerMap[activeVehicle.id];
+              if (!partner) {
+                return (
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center dark:border-slate-700 dark:bg-slate-800">
+                    <Truck size={26} className="mx-auto text-slate-400" />
+                    <p className="mt-2 text-xs font-bold text-forest dark:text-white">
+                      No delivery website active right now
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      Delivery platforms added from the Admin Panel will appear here automatically.
+                    </p>
+                  </div>
+                );
+              }
+              const favicon = partner.logo
+                ? getImageUrl(partner.logo)
+                : getPartnerDomainFavicon(partner.url || partner.portalUrl);
+              const portalTarget = partner.portalUrl || partner.url;
+
+              return (
+                <div className="rounded-2xl border border-emerald-200/80 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-2xl text-sm font-black shadow-2xs ${
+                        partner.accent || "bg-forest text-white"
+                      }`}
+                    >
+                      {favicon ? (
+                        <img
+                          src={favicon}
+                          alt={partner.name}
+                          className="h-full w-full bg-white object-contain p-1.5"
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
+                      ) : (
+                        <span>{partner.shortCode || partner.name?.slice(0, 2).toUpperCase()}</span>
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-lime">
+                        Delivery Platform
+                      </p>
+                      <h4 className="truncate text-base font-black text-forest dark:text-white">
+                        {partner.name}
+                      </h4>
+                      <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-200">
+                        <ShieldCheck size={10} className="text-emerald-600" />
+                        {partner.category || "Courier"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {partner.tagline && (
+                    <p className="mt-3 text-xs leading-5 text-slate-600 dark:text-slate-300">
+                      {partner.tagline}
+                    </p>
+                  )}
+
+                  {partner.hotline && (
+                    <p className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      <Phone size={11} className="text-emerald-700 dark:text-lime" /> Hotline: {partner.hotline}
+                    </p>
+                  )}
+
+                  {partner.features?.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {partner.features.map((feat) => (
+                        <span
+                          key={feat}
+                          className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        >
+                          {feat}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-700">
+                    <a
+                      href={portalTarget}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-xs sm:btn-sm flex-1 rounded-xl border-0 bg-forest text-white hover:bg-forest/90"
+                    >
+                      <span>Open Delivery Website</span>
+                      <ExternalLink size={12} />
+                    </a>
+                    {partner.url && partner.url !== portalTarget && (
+                      <a
+                        href={partner.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-xs sm:btn-sm rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      >
+                        Home
+                      </a>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Quick Vehicle Switcher */}
+            <div>
+              <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Inspect Other Delivery Vehicles
+              </p>
+              <div className="grid grid-cols-1 gap-1.5">
+                {DIORAMA_VEHICLES.map((v) => {
+                  const paired = vehiclePartnerMap[v.id];
+                  const isCurrent = activeVehicle.id === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setActiveVehicle(v)}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs transition ${
+                        isCurrent
+                          ? "border-forest bg-emerald-50 font-extrabold text-forest dark:border-lime dark:bg-emerald-950/60 dark:text-white"
+                          : "border-slate-200/80 bg-white text-slate-700 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span>{v.icon}</span>
+                        <span className="truncate">{v.label}</span>
+                      </span>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-slate-700 dark:text-lime">
+                        {paired?.name || "Courier"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Initial Interaction Guidance Hint */}
-      {!hasInteracted && !activeLandmark && (
+      {!hasInteracted && !activeLandmark && !activeVehicle && (
         <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
           <div className="animate-bounce rounded-full border border-forest/15 bg-white/92 px-4 py-2 text-xs font-semibold text-forest shadow-xl backdrop-blur-md">
-            ✦ Click any 3D shop for products · Drag to explore
+            ✦ Click any 3D shop or vehicle · Drag to explore
           </div>
         </div>
       )}

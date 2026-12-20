@@ -68,6 +68,9 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
   const toggleWishlist = useCallback(async (productId) => {
+    if (user?.role === "admin" || user?.role === "owner") {
+      throw new Error("Only customer accounts can save items for later");
+    }
     const { data } = await api.put(`/users/wishlist/${productId}`);
     setUser((current) => current ? {
       ...current,
@@ -76,7 +79,7 @@ export function AuthProvider({ children }) {
         : (current.wishlist || []).filter((id) => String(id) !== productId),
     } : current);
     return data.saved;
-  }, []);
+  }, [user?.role]);
 
   const refreshUser = useCallback(async () => {
     try {

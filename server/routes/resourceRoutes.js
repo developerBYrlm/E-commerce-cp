@@ -8,11 +8,11 @@ import Category from "../models/Category.js";
 import Post from "../models/Post.js";
 import Review from "../models/Review.js";
 import { createPost, feed, togglePostInteraction, addComment } from "../controllers/feedController.js";
-import { createOrder, getOrder, listOrders, updateOrder } from "../controllers/orderController.js";
+import { createOrder, getOrder, listOrders, updateOrder, updateOrderDeliveryCharge } from "../controllers/orderController.js";
 import { initiateBkashRefund, reconcileBkashRefund } from "../controllers/bkashRefundController.js";
 import { createBooking, listBookings, updateBooking } from "../controllers/bookingController.js";
 import { createReview, listReviews } from "../controllers/reviewController.js";
-import { listNotifications, markNotificationRead } from "../controllers/notificationController.js";
+import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../controllers/notificationController.js";
 import { listMessages, sendMessage } from "../controllers/messageController.js";
 import { createReport, listReports, updateReport } from "../controllers/reportController.js";
 
@@ -45,6 +45,7 @@ orderRoutes.get("/", protect, listOrders);
 orderRoutes.get("/:id", protect, getOrder);
 orderRoutes.post("/", protect, authorize("customer"), createOrder);
 orderRoutes.patch("/:id", protect, updateOrder);
+orderRoutes.patch("/:id/delivery-charge", protect, authorize("owner", "admin"), updateOrderDeliveryCharge);
 orderRoutes.post("/:id/refund", protect, authorize("admin"), initiateBkashRefund);
 orderRoutes.post("/:id/refund/reconcile", protect, authorize("admin"), reconcileBkashRefund);
 
@@ -59,6 +60,7 @@ reviewRoutes.post("/", protect, createReview);
 
 export const notificationRoutes = Router();
 notificationRoutes.get("/", protect, listNotifications);
+notificationRoutes.patch("/read-all", protect, markAllNotificationsRead);
 notificationRoutes.patch("/:id/read", protect, markNotificationRead);
 
 export const messageRoutes = Router();

@@ -11,6 +11,7 @@ import {
   Sparkles,
   Star,
   Shuffle,
+  User,
   X,
 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -130,15 +131,16 @@ export default function CollectionPage({ kind }) {
   const handleShuffle = () => {
     if (activeSort) updateParam({ sort: "" });
     setShuffleTick((t) => t + 1);
+    query.refetch();
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-5 py-10 sm:py-14 lg:px-8">
-      <div className="rounded-[30px] bg-[#eaf0e4] dark:bg-[#12231b] px-6 py-10 sm:px-10 sm:py-12">
-        <p className="text-xs font-bold uppercase tracking-[.2em] text-emerald-700">Out there, nearby</p>
-        <h1 className="mt-3 max-w-3xl text-4xl font-black tracking-tight text-forest sm:text-5xl">{current.title}</h1>
-        <p className="mt-3 text-slate-600">{current.desc}</p>
-        <div className="mt-7 max-w-2xl">
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-5 sm:py-14 lg:px-8">
+      <div className="rounded-[24px] sm:rounded-[30px] bg-[#eaf0e4] dark:bg-[#12231b] px-4 py-6 sm:px-10 sm:py-12">
+        <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[.2em] text-emerald-700">Out there, nearby</p>
+        <h1 className="mt-2 sm:mt-3 max-w-3xl text-2xl sm:text-5xl font-black tracking-tight text-forest">{current.title}</h1>
+        <p className="mt-2 sm:mt-3 text-sm sm:text-base text-slate-600">{current.desc}</p>
+        <div className="mt-5 sm:mt-7 max-w-2xl">
           <SearchBar
             large
             initialQuery={q}
@@ -150,7 +152,7 @@ export default function CollectionPage({ kind }) {
       </div>
 
       {/* Controls & Action Bar */}
-      <div className="mb-5 mt-8 flex flex-wrap items-center justify-between gap-4">
+      <div className="mb-4 sm:mb-5 mt-5 sm:mt-8 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div>
           <p className="font-bold text-forest">
             {query.isLoading ? "Finding the good stuff…" : `${query.data?.pagination?.total ?? displayItems.length} ${kind} found`}
@@ -162,24 +164,22 @@ export default function CollectionPage({ kind }) {
               </span>
             ) : user?.area || user?.subDistrict ? (
               <span className="inline-flex items-center gap-1 font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                <MapPin size={11} className="text-emerald-700" /> Prioritizing {user.area ? `${user.area}, ` : ""}{user.subDistrict || user.district}
+                <MapPin size={11} className="text-emerald-700" /> Prioritizing {user.area ? `${user.area}, ` : ""}{user.subDistrict || user.district} {!activeSort && "· Freshly randomized"}
               </span>
             ) : (
-              <span>Showing what&apos;s available on LocalSphere {!user && !activeSort && "(Randomized discovery)"}</span>
+              <span>Showing what&apos;s available on LocalSphere {!activeSort && "(Subscribed featured · Randomized on refresh)"}</span>
             )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!user && (
-            <button
-              type="button"
-              onClick={handleShuffle}
-              title="Randomize / Shuffle cards"
-              className="btn btn-sm rounded-full border-slate-200 bg-white text-forest shadow-xs hover:bg-forest hover:text-white transition"
-            >
-              <Shuffle size={14} /> Refresh
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleShuffle}
+            title="Shuffle & refresh listing order"
+            className="btn btn-sm rounded-full border-slate-200 bg-white text-forest shadow-xs hover:bg-forest hover:text-white transition"
+          >
+            <Shuffle size={14} /> Refresh
+          </button>
           <div className="join rounded-full border border-slate-200 bg-white p-0.5 shadow-2xs">
             {[
               { id: "grid", label: "Grid" },
@@ -218,7 +218,7 @@ export default function CollectionPage({ kind }) {
 
       {/* Expandable Multi-Criteria Filter Panel */}
       {(showFilters || activeFilterCount > 0) && (
-        <div className="mb-7 rounded-3xl border border-forest/15 bg-white p-5 shadow-md space-y-4">
+        <div className="mb-6 sm:mb-7 rounded-2xl sm:rounded-3xl border border-forest/15 bg-white p-3.5 sm:p-5 shadow-md space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-forest">
               <Filter size={14} className="text-emerald-700" />
@@ -490,10 +490,13 @@ function ItemCard({ item, kind, isNearby = false }) {
   const { user } = useAuth();
   const route = kind === "products" ? "products" : "services";
 
+  const ownerId = item.owner?._id || item.owner || item.shop?.owner?._id || item.shop?.owner;
+  const ownerName = item.owner?.name || item.shop?.ownerName || item.shop?.owner?.name;
+  const isOwnListing = Boolean(user && ownerId && String(user.id || user._id) === String(ownerId));
+
   function handleMessageClick(e) {
     e.preventDefault();
     e.stopPropagation();
-    const ownerId = item.owner?._id || item.owner || item.shop?.owner?._id || item.shop?.owner;
     if (!ownerId) {
       toast.error("Owner information unavailable");
       return;
@@ -503,12 +506,8 @@ function ItemCard({ item, kind, isNearby = false }) {
       navigate(`/login?redirect=${encodeURIComponent(`/messages?with=${ownerId}`)}`);
       return;
     }
-    if (String(user.id || user._id) === String(ownerId)) {
+    if (isOwnListing) {
       toast.error("You own this listing");
-      return;
-    }
-    if (user.role === "owner") {
-      toast.error("Shop owners cannot message other shop owners");
       return;
     }
     navigate(`/messages?with=${ownerId}`);
@@ -527,7 +526,7 @@ function ItemCard({ item, kind, isNearby = false }) {
         imageClassName="object-cover transition duration-500 group-hover:scale-105"
         fallbackIcon={Sparkles}
       />
-      <div className="flex flex-1 flex-col p-5">
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <p className="min-w-0 truncate text-xs font-semibold uppercase tracking-wide text-emerald-700 flex items-center gap-1.5">
             <span className="truncate">{item.shop?.name || (kind === "products" ? "Local shop" : "Local expert")}</span>
@@ -543,6 +542,13 @@ function ItemCard({ item, kind, isNearby = false }) {
           <span className="truncate">{item.name}</span>
           {isVerified(item) && <VerifiedBadge size={16} title="Verified Listing" />}
         </h2>
+
+        {user?.role === "admin" && (kind === "products" || kind === "services") && ownerName && (
+          <p className="mt-1.5 inline-flex max-w-full items-center gap-1 self-start rounded-full border border-emerald-200 bg-emerald-50/90 px-2.5 py-0.5 text-[11px] font-bold text-forest">
+            <User size={11} className="shrink-0 text-emerald-700" />
+            <span className="truncate">Owner: {ownerName}</span>
+          </p>
+        )}
 
         {(isNearby || item.shop?.area || item.shop?.subDistrict || (kind === "products" && item.soldCount > 0) || (kind === "services" && item.bookingCount > 0)) && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -590,19 +596,24 @@ function ItemCard({ item, kind, isNearby = false }) {
           </span>
         </div>
 
-        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5 text-sm">
-          {user?.role !== "owner" && (
+        <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3.5">
+          {!isOwnListing && (
             <button
               type="button"
               onClick={handleMessageClick}
-              className="inline-flex items-center gap-1 rounded-full border border-forest/15 bg-cream/70 px-3 py-1 text-xs font-semibold text-forest shadow-sm transition hover:bg-forest hover:text-white"
+              title="Message shop owner"
+              aria-label="Message shop owner"
+              className="grid h-8 w-8 place-items-center rounded-full border border-forest/15 bg-cream/80 text-forest shadow-2xs transition hover:bg-forest hover:text-white"
             >
-              <MessageSquare size={13} />
-              Message
+              <MessageSquare size={14} />
             </button>
           )}
-          <span className="flex items-center gap-1 font-semibold text-emerald-700">
-            Explore <ArrowUpRight size={15} />
+          <span
+            title="View details"
+            aria-label="View details"
+            className="grid h-8 w-8 place-items-center rounded-full bg-emerald-50 text-emerald-700 transition group-hover:bg-forest group-hover:text-white"
+          >
+            <ArrowUpRight size={15} />
           </span>
         </div>
       </div>
