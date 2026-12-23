@@ -3,6 +3,7 @@ import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
 import SupportChatWidget from "../components/support/SupportChatWidget";
 import AiAssistantWidget from "../components/ai/AiAssistantWidget";
+import HostingNoticeModal from "../components/HostingNoticeModal";
 
 export default function MainLayout() {
   return (
@@ -14,6 +15,7 @@ export default function MainLayout() {
       <Footer />
       <SupportChatWidget />
       <AiAssistantWidget />
+      <HostingNoticeModal />
     </div>
   );
 }
