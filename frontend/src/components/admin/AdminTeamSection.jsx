@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Edit3, KeyRound, Mail, Phone, Plus, Search, Shield, X } from "lucide-react";
+import { Edit3, Eye, EyeOff, KeyRound, Mail, Phone, Plus, Search, Shield, X } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
+import { formatCountdown, useCountdown } from "../../utils/countdown";
 
 export default function AdminTeamSection() {
   const { user: currentUser } = useAuth();
@@ -14,7 +15,14 @@ export default function AdminTeamSection() {
   const [saving, setSaving] = useState(false);
 
   const [createForm, setCreateForm] = useState({ name: "", email: "", phone: "", password: "" });
-  const [editForm, setEditForm] = useState({ name: "", email: "", phone: "", password: "" });
+  const [editForm, setEditForm] = useState({ name: "", email: "", phone: "", password: "", otp: "" });
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
+  const [showEditPassword, setShowEditPassword] = useState(false);
+  const [otpSendingFor, setOtpSendingFor] = useState(null);
+  const [otpInfo, setOtpInfo] = useState(null);
+  const [resendSeconds, setResendSeconds] = useCountdown(0);
+  const [otpValidSeconds, setOtpValidSeconds] = useCountdown(0);
+  const [otpPenaltyLocked, setOtpPenaltyLocked] = useState(false);
 
   const loadAdmins = async (q = searchQ) => {
     setLoading(true);
@@ -58,11 +66,43 @@ export default function AdminTeamSection() {
       email: admin.email || "",
       phone: admin.phone || "",
       password: "",
+      otp: "",
     });
+    setShowEditPassword(false);
+    setOtpInfo(null);
+    setResendSeconds(0);
+    setOtpValidSeconds(0);
+    setOtpPenaltyLocked(false);
+  };
+
+  const handleSendAdminOtp = async (admin) => {
+    if (!admin?._id || otpSendingFor || resendSeconds > 0) return;
+    setOtpSendingFor(admin._id);
+    try {
+      const { data } = await api.post(`/admin/admins/${admin._id}/password/send-otp`);
+      setOtpInfo({ ...data, adminId: admin._id });
+      setOtpValidSeconds(data.otpValidSeconds || 60);
+      setResendSeconds(data.retryAfterSeconds || 60);
+      setOtpPenaltyLocked(false);
+      toast.success(data.message || `OTP sent to ${admin.email} (valid 1 min)`);
+    } catch (err) {
+      const retry = err?.data?.retryAfterSeconds || 0;
+      if (retry > 0) {
+        setResendSeconds(retry);
+        if (err?.data?.resendLocked) setOtpPenaltyLocked(true);
+      }
+      toast.error(err.message || "Failed to send OTP");
+    } finally {
+      setOtpSendingFor(null);
+    }
   };
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
+    if (editForm.password.trim() && !editForm.otp.trim()) {
+      toast.error("Please request and enter the OTP sent to this admin's email.");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -70,12 +110,25 @@ export default function AdminTeamSection() {
         email: editForm.email,
         phone: editForm.phone,
       };
-      if (editForm.password.trim()) payload.password = editForm.password.trim();
+      if (editForm.password.trim()) {
+        payload.password = editForm.password.trim();
+        payload.otp = editForm.otp.trim();
+      }
       await api.patch(`/admin/admins/${editingId}`, payload);
       toast.success("Admin information updated");
       setEditingId(null);
+      setOtpInfo(null);
+      setResendSeconds(0);
+      setOtpValidSeconds(0);
+      setOtpPenaltyLocked(false);
       await loadAdmins();
     } catch (err) {
+      const retry = err?.data?.retryAfterSeconds || 0;
+      if (err?.data?.resendLocked && retry > 0) {
+        setOtpPenaltyLocked(true);
+        setOtpValidSeconds(0);
+        setResendSeconds(retry);
+      }
       toast.error(err.message || "Failed to update admin");
     } finally {
       setSaving(false);
@@ -167,15 +220,25 @@ export default function AdminTeamSection() {
           </label>
           <label className="form-control gap-1">
             <span className="text-xs font-bold text-slate-600">Password (min 6 chars) *</span>
-            <input
-              type="text"
-              required
-              minLength={6}
-              value={createForm.password}
-              onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
-              placeholder="Password"
-              className="input input-sm input-bordered rounded-xl bg-white"
-            />
+            <span className="relative block">
+              <input
+                type={showCreatePassword ? "text" : "password"}
+                required
+                minLength={6}
+                value={createForm.password}
+                onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
+                placeholder="Password"
+                className="input input-sm input-bordered w-full rounded-xl bg-white pr-9"
+              />
+              <button
+                type="button"
+                aria-label="Toggle password visibility"
+                onClick={() => setShowCreatePassword((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-forest transition"
+              >
+                {showCreatePassword ? <EyeOff size={15} /> : <Eye size={15} />}
+              </button>
+            </span>
           </label>
           <div className="sm:col-span-2 flex justify-end gap-2">
             <button type="submit" disabled={saving} className="btn btn-sm rounded-xl bg-forest text-white border-0">
@@ -253,13 +316,61 @@ export default function AdminTeamSection() {
                   <div className="relative">
                     <KeyRound size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
-                      type="text"
+                      type={showEditPassword ? "text" : "password"}
                       value={editForm.password}
                       onChange={(e) => setEditForm((f) => ({ ...f, password: e.target.value }))}
-                      placeholder="New password (leave blank to keep)"
-                      className="input input-sm input-bordered w-full pl-8 rounded-xl bg-white"
+                      placeholder="New password (OTP required if set)"
+                      className="input input-sm input-bordered w-full pl-8 pr-9 rounded-xl bg-white"
                     />
+                    <button
+                      type="button"
+                      aria-label="Toggle password visibility"
+                      onClick={() => setShowEditPassword((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-forest transition"
+                    >
+                      {showEditPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
                   </div>
+                  {editForm.password.trim() && (
+                    <div className="sm:col-span-2 flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 sm:flex-row sm:items-end">
+                      <div className="flex-1">
+                        <p className="text-[11px] font-bold text-amber-900">
+                          OTP required — sent to <strong>{admin.email}</strong>{" "}
+                          {otpInfo?.adminId === admin._id && otpPenaltyLocked && resendSeconds > 0
+                            ? `(Resend locked: ${formatCountdown(resendSeconds)})`
+                            : otpInfo?.adminId === admin._id && otpValidSeconds > 0
+                              ? `(Valid for ${formatCountdown(otpValidSeconds)})`
+                              : "(Valid 1 min each)"}
+                        </p>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          required
+                          value={editForm.otp}
+                          onChange={(e) =>
+                            setEditForm((f) => ({ ...f, otp: e.target.value.replace(/\D/g, "") }))
+                          }
+                          placeholder="Enter 6-digit OTP from admin email"
+                          className="mt-1.5 input input-sm input-bordered w-full rounded-xl bg-white font-mono tracking-[0.2em]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSendAdminOtp(admin)}
+                        disabled={otpSendingFor === admin._id || resendSeconds > 0}
+                        className="btn btn-sm rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                      >
+                        {otpSendingFor === admin._id
+                          ? "Sending..."
+                          : resendSeconds > 0
+                            ? `Resend in ${formatCountdown(resendSeconds)}`
+                            : otpInfo?.adminId === admin._id
+                              ? "Resend OTP (1m)"
+                              : "Send OTP"}
+                      </button>
+                    </div>
+                  )}
                   <div className="sm:col-span-2 flex justify-end gap-2">
                     <button type="submit" disabled={saving} className="btn btn-xs rounded-xl bg-forest text-white border-0">
                       Save Updates

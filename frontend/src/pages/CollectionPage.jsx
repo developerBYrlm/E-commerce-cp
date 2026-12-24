@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowUpRight,
   BadgeCheck,
+  CreditCard,
   Filter,
   MapPin,
   MessageSquare,
@@ -18,6 +19,7 @@ import toast from "react-hot-toast";
 import { useAuth } from "../contexts/AuthContext";
 import { useCollection } from "../hooks/useApi";
 import ShopCard from "../components/ShopCard";
+import ThreeDVisitingCardModal from "../components/3d/ThreeDVisitingCardModal";
 import MapView from "../components/MapView";
 import SearchBar from "../components/SearchBar";
 import { CardSkeleton } from "../components/Loader";
@@ -41,6 +43,7 @@ export default function CollectionPage({ kind }) {
   const [params, setParams] = useSearchParams();
   const [showFilters, setShowFilters] = useState(false);
   const [shuffleTick, setShuffleTick] = useState(0);
+  const [selected3DItem, setSelected3DItem] = useState(null);
   const { user } = useAuth();
   const current = config[kind] || config.shops;
 
@@ -453,7 +456,13 @@ export default function CollectionPage({ kind }) {
             return kind === "shops" ? (
               <ShopCard key={item._id} shop={item} isNearby={isNearby} />
             ) : (
-              <ItemCard key={item._id} item={item} kind={kind} isNearby={isNearby} />
+              <ItemCard
+                key={item._id}
+                item={item}
+                kind={kind}
+                isNearby={isNearby}
+                onOpen3D={() => setSelected3DItem(item)}
+              />
             );
           })}
         </div>
@@ -481,11 +490,18 @@ export default function CollectionPage({ kind }) {
           </div>
         </div>
       ))}
+
+      <ThreeDVisitingCardModal
+        item={selected3DItem}
+        kind={kind === "services" ? "service" : "product"}
+        isOpen={Boolean(selected3DItem)}
+        onClose={() => setSelected3DItem(null)}
+      />
     </div>
   );
 }
 
-function ItemCard({ item, kind, isNearby = false }) {
+function ItemCard({ item, kind, isNearby = false, onOpen3D }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const route = kind === "products" ? "products" : "services";
@@ -564,12 +580,12 @@ function ItemCard({ item, kind, isNearby = false }) {
               </span>
             )}
             {kind === "products" && item.soldCount > 0 && (
-              <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
                 🔥 {item.soldCount} sold
               </span>
             )}
             {kind === "services" && item.bookingCount > 0 && (
-              <span className="whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
                 ⭐ {item.bookingCount} booked
               </span>
             )}
@@ -596,7 +612,23 @@ function ItemCard({ item, kind, isNearby = false }) {
           </span>
         </div>
 
-        <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3.5">
+        <div className="mt-4 flex items-center justify-end gap-1.5 border-t border-slate-100 pt-3.5">
+          {onOpen3D && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onOpen3D();
+              }}
+              title="View 3D Visiting Card"
+              aria-label="View 3D Visiting Card"
+              data-testid="open-3d-card-btn"
+              className="grid h-8 w-8 place-items-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 shadow-2xs transition hover:bg-forest hover:text-lime"
+            >
+              <CreditCard size={14} />
+            </button>
+          )}
           {!isOwnListing && (
             <button
               type="button"

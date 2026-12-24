@@ -14,6 +14,7 @@ import {
   Clock,
   CreditCard,
   Eye,
+  EyeOff,
   Flag,
   Headphones,
   Heart,
@@ -80,6 +81,8 @@ import LocationFields from "../components/LocationFields";
 import MapView from "../components/MapView";
 import FindMePanel from "../components/FindMePanel";
 import { BrandMark } from "../components/BrandLogo";
+import ThreeDVisitingCardModal from "../components/3d/ThreeDVisitingCardModal";
+import { formatCountdown, useCountdown } from "../utils/countdown";
 import MessagesPage from "./MessagesPage";
 import { PRODUCT_KEYWORDS, SERVICE_KEYWORDS } from "../../../shared/catalogOptions.js";
 
@@ -898,265 +901,7 @@ function ImageSlider({ images = [], alt = "", className = "h-48 w-full", interva
   );
 }
 
-// ----------------- 3D VISITING CARD MODAL -----------------
-
-function ThreeDVisitingCardModal({ item, shop, isOpen, onClose, onEdit }) {
-  const [rotate, setRotate] = useState({ x: 0, y: 0 });
-  const [glare, setGlare] = useState({ x: 50, y: 50, opacity: 0 });
-  const isProduct = item?.stock !== undefined || item?.condition !== undefined;
-
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === "Escape") onClose?.();
-    };
-    if (isOpen) window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen || !item) return null;
-
-  const handleMouseMove = (e) => {
-    const card = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - card.left;
-    const y = e.clientY - card.top;
-    const centerX = card.width / 2;
-    const centerY = card.height / 2;
-    const rotX = -((y - centerY) / centerY) * 12;
-    const rotY = ((x - centerX) / centerX) * 12;
-    setRotate({ x: rotX, y: rotY });
-    setGlare({ x: (x / card.width) * 100, y: (y / card.height) * 100, opacity: 0.35 });
-  };
-
-  const handleMouseLeave = () => {
-    setRotate({ x: 0, y: 0 });
-    setGlare((prev) => ({ ...prev, opacity: 0 }));
-  };
-
-  const shopName = item.shop?.name || shop?.name || "LocalSphere Partner Shop";
-  const shopArea = [shop?.area || item.shop?.area, shop?.subDistrict || item.shop?.subDistrict, shop?.district || item.shop?.district].filter(Boolean).join(", ");
-  const shopPhone = shop?.phone || item.shop?.phone;
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-md"
-      onClick={onClose}
-    >
-      <div
-        className="relative max-w-3xl w-full"
-        style={{ perspective: "1500px" }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Top Bar above card */}
-        <div className="flex justify-between items-center mb-3 px-1">
-          <div className="flex items-center text-lime">
-            <Sparkles size={18} />
-          </div>
-          <button
-            onClick={onClose}
-            className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-semibold backdrop-blur-md transition shadow-md"
-          >
-            <X size={14} /> Close
-          </button>
-        </div>
-
-        {/* 3D Transform Visiting Card */}
-        <div
-          onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
-          style={{
-            transform: `rotateX(${rotate.x}deg) rotateY(${rotate.y}deg)`,
-            transition: "transform 0.12s ease-out",
-            transformStyle: "preserve-3d",
-          }}
-          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-white via-cream/30 to-emerald-50/70 p-1 shadow-2xl border border-white/80 ring-1 ring-slate-900/10 cursor-grab active:cursor-grabbing"
-        >
-          {/* Holographic Sheen / Glare Layer */}
-          <div
-            className="pointer-events-none absolute inset-0 z-30 transition-opacity duration-300 rounded-3xl"
-            style={{
-              background: `radial-gradient(circle at ${glare.x}% ${glare.y}%, rgba(255, 255, 255, ${glare.opacity}) 0%, transparent 60%)`,
-            }}
-          />
-
-          {/* Visiting Card Inner Container */}
-          <div className="relative rounded-[22px] bg-white/95 p-6 sm:p-7 backdrop-blur-lg flex flex-col justify-between space-y-6">
-            {/* Top Bar: Card Brand / Seal */}
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="grid h-11 w-11 place-items-center rounded-2xl bg-gradient-to-br from-emerald-700 to-forest text-white shadow-md">
-                  {isProduct ? <ShoppingBag size={20} /> : <Wrench size={20} />}
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <p className="font-extrabold text-base text-forest tracking-tight">
-                      {shopName}
-                    </p>
-                    <BadgeCheck size={16} className="text-emerald-600" />
-                  </div>
-                  <p className="text-[11px] text-slate-400 font-medium">
-                    {isProduct ? "Official Product Catalog Card" : "Official Service Partner Card"}
-                  </p>
-                </div>
-              </div>
-
-              {/* Security Seal / Serial Tag */}
-              <div className="flex items-center gap-2">
-                <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 tracking-wider">
-                  <Sparkles size={11} className="text-emerald-600" />
-                  3D VERIFIED
-                </span>
-                <span className="font-mono text-[10px] font-bold text-slate-500 uppercase bg-slate-100 px-2 py-0.5 rounded">
-                  #{item._id?.slice(-6).toUpperCase()}
-                </span>
-              </div>
-            </div>
-
-            {/* Main Visiting Card Body */}
-            <div className="grid gap-6 md:grid-cols-[280px_1fr] items-start">
-              {/* Left Column: Image Slider */}
-              <div className="space-y-2">
-                <ImageSlider
-                  images={item.images || []}
-                  alt={item.name}
-                  className="h-56 sm:h-64 w-full rounded-2xl shadow-sm"
-                  interval={2500}
-                />
-                <p className="text-center text-[11px] text-slate-400 font-medium">
-                  📷 {item.images?.length || 0} Photos · Auto-sliding
-                </p>
-              </div>
-
-              {/* Right Column: Specifications & Info */}
-              <div className="space-y-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isProduct ? "bg-emerald-100 text-emerald-800" : "bg-sky-100 text-sky-800"
-                      }`}>
-                      {isProduct ? "🛍️ Product Listing" : "🛠️ Service Offering"}
-                    </span>
-                    {item.condition && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 capitalize">
-                        Condition: {item.condition}
-                      </span>
-                    )}
-                    {item.stock !== undefined && (
-                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${item.stock > 0 ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"
-                        }`}>
-                        {item.stock > 0 ? `In Stock: ${item.stock} units` : "Out of stock"}
-                      </span>
-                    )}
-                    {isProduct && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
-                        🔥 {item.soldCount ?? 0} sold
-                      </span>
-                    )}
-                    {!isProduct && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
-                        ⭐ {item.bookingCount ?? 0} booked
-                      </span>
-                    )}
-                  </div>
-                  <h3 className="text-2xl font-black text-forest leading-snug">
-                    {item.name}
-                  </h3>
-                </div>
-
-                {/* Price Display */}
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-3xl font-black text-forest">
-                    {item.isNegotiable && (!item.price || item.price === 0)
-                      ? "Negotiable"
-                      : formatCurrency(item.discountPrice || item.price)}
-                  </span>
-                  {item.isNegotiable && (
-                    <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
-                      🤝 Negotiable / আলোচনা সাপেক্ষ
-                    </span>
-                  )}
-                  {item.discountPrice && !item.isNegotiable && (
-                    <span className="text-sm text-slate-400 line-through">
-                      {formatCurrency(item.price)}
-                    </span>
-                  )}
-                  {item.discountPrice && !item.isNegotiable && (
-                    <span className="text-xs font-bold text-red-600 bg-red-50 px-2 py-0.5 rounded-full">
-                      SAVE {formatCurrency(item.price - item.discountPrice)}
-                    </span>
-                  )}
-                </div>
-
-                {/* Description */}
-                {item.description && (
-                  <p className="text-xs text-slate-600 leading-relaxed max-h-24 overflow-y-auto pr-1">
-                    {item.description}
-                  </p>
-                )}
-
-                {/* Keywords Chips */}
-                {item.keywords?.length > 0 && (
-                  <div>
-                    <p className="text-[10px] font-bold text-forest uppercase tracking-wider mb-1.5">
-                      Keywords & Tags
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {item.keywords.map((kw, i) => (
-                        <span key={i} className="text-[11px] bg-lime/40 text-forest font-semibold px-2 py-0.5 rounded-md">
-                          #{kw}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Contact & Location Footer */}
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                  <span className="flex items-center gap-1 font-medium">
-                    <MapPin size={13} className="text-forest/60" />
-                    {shopArea || "Local neighborhood"}
-                  </span>
-                  {shopPhone && (
-                    <span className="font-semibold text-forest">
-                      📞 {shopPhone}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Metallic Visiting Card Footer Bar */}
-            <div className="border-t border-slate-100 pt-3 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 -mx-6 -mb-6 p-4 rounded-b-[22px]">
-              <div className="flex items-center gap-2">
-                <BrandMark className="h-5 w-5" />
-                <span className="text-[11px] font-bold text-slate-500">
-                  LocalSphere Smart Neighborhood Commerce
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                {onEdit && (
-                  <button
-                    onClick={() => {
-                      onClose();
-                      onEdit(item);
-                    }}
-                    className="btn btn-xs rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-forest font-semibold"
-                  >
-                    Edit Item
-                  </button>
-                )}
-                <button
-                  onClick={onClose}
-                  className="btn btn-xs rounded-xl border-0 bg-forest text-white hover:bg-forest/90 font-semibold"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
+// Shared ThreeDVisitingCardModal is imported from ../components/3d/ThreeDVisitingCardModal
 
 // ----------------- IMAGE PICKER COMPONENTS -----------------
 
@@ -1663,22 +1408,22 @@ function ShopManagement({ user, shops, products, services, productSalesMap, serv
                               </div>
                             </div>
 
-                            <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                              <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1 group-hover:underline">
+                            <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                              <span className="shrink-0 whitespace-nowrap text-[11px] font-bold text-emerald-700 flex items-center gap-1 group-hover:underline">
                                 <Sparkles size={13} className="text-emerald-600" />
-                                3D Visiting Card
+                                3D Card
                               </span>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                 {isProductShop ? (
-                                  <span className="text-[10px] font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                                  <span className="shrink-0 whitespace-nowrap text-[10px] font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
                                     {(productSalesMap?.get(String(item._id))?.totalUnits ?? item.soldCount ?? 0)} sold
                                   </span>
                                 ) : (
-                                  <span className="text-[10px] font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                                  <span className="shrink-0 whitespace-nowrap text-[10px] font-bold text-amber-900 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
                                     {(serviceBookingsMap?.get(String(item._id))?.bookingCount ?? item.bookingCount ?? 0)} booked
                                   </span>
                                 )}
-                                <span className="text-[11px] font-medium text-slate-400">
+                                <span className="shrink-0 whitespace-nowrap text-[11px] font-medium text-slate-400">
                                   {isProductShop ? `${item.stock ?? 0} in stock` : "Available"}
                                 </span>
                               </div>
@@ -2294,7 +2039,7 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
                       {isProActive && (
                         <VerifiedBadge size={15} title="Verified Pro Listing" />
                       )}
-                      <span className="hidden text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded opacity-0 group-hover/title:opacity-100 transition sm:inline">
+                      <span className="hidden shrink-0 whitespace-nowrap text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded opacity-0 group-hover/title:opacity-100 transition sm:inline">
                         📇 3D Card
                       </span>
                     </p>
@@ -2319,13 +2064,13 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
                       </span>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 mt-1">
-                    <p className="text-xs text-slate-500">
+                  <div className="flex flex-nowrap items-center gap-2 mt-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    <p className="shrink-0 whitespace-nowrap text-xs text-slate-500">
                       <strong className="text-forest">
                         {item.isNegotiable ? (
-                          <span className="inline-flex items-center gap-1">
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
                             {item.price > 0 ? `${formatCurrency(item.price)} ` : ""}
-                            <span className="rounded bg-emerald-100 px-1.5 py-0.2 text-[10px] font-bold text-emerald-800">
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.2 text-[10px] font-bold text-emerald-800 whitespace-nowrap">
                               Negotiable
                             </span>
                           </span>
@@ -2337,16 +2082,16 @@ function ResourceManagement({ title, icon: Icon, items = [], loading, createPath
                       {item.images?.length > 1 && ` · 📷 ${item.images.length} photos`}
                     </p>
                     {isProduct ? (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-200">
+                      <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-200">
                         🔥 {(salesMap?.get(String(item._id))?.totalUnits ?? item.soldCount ?? 0)} sold
                         {salesMap?.get(String(item._id))?.orderCount > 1 ? ` (${salesMap.get(String(item._id)).orderCount} orders)` : ""}
                       </span>
                     ) : (
                       <>
-                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-200">
+                        <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900 border border-amber-200">
                           ⭐ {(salesMap?.get(String(item._id))?.bookingCount ?? item.bookingCount ?? 0)} booked
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-900 border border-sky-200">
+                        <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-900 border border-sky-200">
                           <Users size={11} className="text-sky-700" /> {item.followers?.length || 0} followers
                         </span>
                       </>
@@ -4025,25 +3770,167 @@ function ProfileSettings({ user, updateProfile, ownerBannedAlerts = [] }) {
 }
 
 function PasswordSettings({ user }) {
-  async function save(event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form).entries());
+  const [newPassword, setNewPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [otpSentInfo, setOtpSentInfo] = useState(null);
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [resendSeconds, setResendSeconds] = useCountdown(0);
+  const [otpValidSeconds, setOtpValidSeconds] = useCountdown(0);
+  const [otpPenaltyLocked, setOtpPenaltyLocked] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  async function handleSendOtp() {
+    if (sendingOtp || resendSeconds > 0) return;
+    setErrorMsg("");
+    setSendingOtp(true);
     try {
-      await api.patch("/users/me/password", values);
-      form.reset();
-      toast.success("Password updated");
+      const { data } = await api.post("/users/me/password/send-otp");
+      setOtpSentInfo(data);
+      setOtpValidSeconds(data.otpValidSeconds || 60);
+      setResendSeconds(data.retryAfterSeconds || 60);
+      setOtpPenaltyLocked(false);
+      toast.success(data.message || `OTP sent to ${user?.email}`);
     } catch (error) {
+      const retry = error?.data?.retryAfterSeconds || 0;
+      if (retry > 0) {
+        setResendSeconds(retry);
+        if (error?.data?.resendLocked) setOtpPenaltyLocked(true);
+      }
+      setErrorMsg(error.message);
       toast.error(error.message);
+    } finally {
+      setSendingOtp(false);
     }
   }
+
+  async function save(event) {
+    event.preventDefault();
+    if (!otp.trim()) {
+      toast.error("Please request and enter the OTP code sent to your email.");
+      return;
+    }
+    setErrorMsg("");
+    setUpdating(true);
+    try {
+      await api.patch("/users/me/password", {
+        newPassword,
+        otp: otp.trim(),
+      });
+      setNewPassword("");
+      setOtp("");
+      setOtpSentInfo(null);
+      setResendSeconds(0);
+      setOtpValidSeconds(0);
+      setOtpPenaltyLocked(false);
+      toast.success("Password updated successfully");
+    } catch (error) {
+      const retry = error?.data?.retryAfterSeconds || 0;
+      if (error?.data?.resendLocked && retry > 0) {
+        setOtpPenaltyLocked(true);
+        setOtpValidSeconds(0);
+        setResendSeconds(retry);
+      }
+      setErrorMsg(error.message);
+      toast.error(error.message);
+    } finally {
+      setUpdating(false);
+    }
+  }
+
   const minChars = user?.role === "admin" ? 6 : 10;
   return (
-    <form onSubmit={save} className="grid gap-3 rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm sm:grid-cols-2">
-      <h2 className="font-bold text-forest sm:col-span-2">Change password</h2>
-      <Field name="currentPassword" label="Current password" type="password" required />
-      <Field name="newPassword" label={`New password (at least ${minChars} characters)`} type="password" required />
-      <button className="btn rounded-xl border-0 bg-forest text-white sm:col-span-2">Update password</button>
+    <form onSubmit={save} className="grid gap-3 rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm sm:grid-cols-2 dark:bg-slate-900">
+      <div className="sm:col-span-2">
+        <h2 className="font-bold text-forest dark:text-white">Change password</h2>
+        <p className="text-xs text-slate-500">
+          Email OTP verification is required ({user?.email}). No current password needed. Each OTP is valid for 1 minute; 2 wrong OTPs lock resend for 2m → 4m → 8m → 16m.
+        </p>
+      </div>
+
+      {errorMsg && (
+        <p role="alert" className="sm:col-span-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">
+          {errorMsg}
+        </p>
+      )}
+
+      <label className="form-control gap-1.5 sm:col-span-2">
+        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{`New password (at least ${minChars} characters)`}</span>
+        <span className="relative block">
+          <input
+            name="newPassword"
+            type={showNewPassword ? "text" : "password"}
+            required
+            minLength={minChars}
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="input input-bordered w-full rounded-xl bg-cream pr-11 text-sm dark:bg-slate-800"
+          />
+          <button
+            type="button"
+            aria-label="Toggle password visibility"
+            onClick={() => setShowNewPassword((prev) => !prev)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-forest transition"
+          >
+            {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+          </button>
+        </span>
+      </label>
+
+      <div className="sm:col-span-2 flex flex-col gap-2 sm:flex-row sm:items-end">
+        <label className="form-control flex-1 gap-1.5">
+          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Email OTP Code{" "}
+            {otpPenaltyLocked && resendSeconds > 0
+              ? `(Resend locked: ${formatCountdown(resendSeconds)})`
+              : otpValidSeconds > 0
+                ? `(Valid for ${formatCountdown(otpValidSeconds)})`
+                : otpSentInfo
+                  ? "(Expired — valid for 1 min)"
+                  : ""}
+          </span>
+          <input
+            name="otp"
+            type="text"
+            inputMode="numeric"
+            maxLength={6}
+            required
+            value={otp}
+            onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+            placeholder="Enter 6-digit OTP"
+            className="input input-bordered w-full rounded-xl bg-cream font-mono tracking-[0.2em] text-sm dark:bg-slate-800"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={handleSendOtp}
+          disabled={sendingOtp || resendSeconds > 0}
+          className="btn rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+        >
+          {sendingOtp
+            ? "Sending OTP..."
+            : resendSeconds > 0
+              ? `Resend in ${formatCountdown(resendSeconds)}`
+              : otpSentInfo
+                ? "Resend OTP (1m)"
+                : "Send OTP"}
+        </button>
+      </div>
+
+      {otpSentInfo && (
+        <p className="sm:col-span-2 text-[11px] font-medium text-emerald-700">
+          OTP sent to {user?.email} (valid for 1 min). Wrong OTP 2 times in a row locks resend for {otpSentInfo.nextPenaltyMinutes || 2}m.
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={updating || !otp.trim()}
+        className="btn rounded-xl border-0 bg-forest text-white sm:col-span-2"
+      >
+        {updating ? "Updating password..." : "Update password"}
+      </button>
     </form>
   );
 }
@@ -5358,9 +5245,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
         if (isMounted && Array.isArray(res.data?.campaigns)) {
           setCampaigns(res.data.campaigns);
         }
-      } catch (e) {
-        console.warn("Could not load owner campaigns from server:", e);
-      }
+      } catch {}
     }
     loadBackendCampaigns();
     return () => { isMounted = false; };
@@ -5518,9 +5403,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       if (typeof refreshUser === "function") {
         await refreshUser();
       }
-    } catch (e) {
-      console.warn("Could not cancel subscription on server:", e);
-    }
+    } catch {}
     toast.success("সাবস্ক্রিপশন ক্যানসেল করা হয়েছে। স্টার্টার প্ল্যানে ফিরে যাওয়া হয়েছে।");
   };
 
@@ -5732,9 +5615,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
     );
     try {
       await api.patch(`/campaigns/${id}/status`);
-    } catch (e) {
-      console.warn("Status toggle on server failed:", e);
-    }
+    } catch {}
     toast.success("ক্যাম্পেইন স্ট্যাটাস আপডেট হয়েছে");
   };
 
@@ -5742,9 +5623,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
     setCampaigns((prev) => prev.filter((c) => c.id !== id));
     try {
       await api.delete(`/campaigns/${id}`);
-    } catch (e) {
-      console.warn("Delete campaign on server failed:", e);
-    }
+    } catch {}
     toast.success("ক্যাম্পেইন ডিলিট করা হয়েছে");
   };
 
@@ -5784,8 +5663,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       } catch (e) {}
       toast.success("✅ ক্যাম্পেইনের নাম সফলভাবে আপডেট হয়েছে!");
       setEditingCampId(null);
-    } catch (err) {
-      console.warn("Could not save title to server:", err);
+    } catch {
       setCampaigns((prev) =>
         prev.map((c) =>
           c.id === campId ? { ...c, title: newTitle, name: newTitle } : c

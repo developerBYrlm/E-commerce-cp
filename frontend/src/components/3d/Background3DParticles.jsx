@@ -98,11 +98,11 @@ export default function Background3DParticles() {
     window.addEventListener("mousemove", handleMouseMove, { passive: true });
 
     let animationFrameId;
-    let clock = new THREE.Clock();
+    const startTime = performance.now();
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
-      const elapsedTime = clock.getElapsedTime();
+      const elapsedTime = (performance.now() - startTime) / 1000;
 
       // Slow drift
       particles.rotation.y = elapsedTime * 0.02 + mouseX * 0.1;

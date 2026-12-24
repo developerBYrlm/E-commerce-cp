@@ -5,7 +5,15 @@ import { OAuth2Client } from "google-auth-library";
 import User from "../models/User.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { signToken } from "../utils/token.js";
-import { sendAccountEmail } from "../utils/email.js";
+import { sendAccountEmail, sendOtpEmail } from "../utils/email.js";
+import {
+  clearOtpChallenge,
+  getActivePasswordLock,
+  issueOtpChallenge,
+  recordWrongPasswordAttempt,
+  resetPasswordSecurity,
+  verifyOtpChallenge,
+} from "../utils/securityOtp.js";
 import Category from "../models/Category.js";
 import { ensureGeoPointOrFallback, isValidBangladeshLocation } from "../utils/bangladeshLocation.js";
 import { allocateUniqueUid, assertEmailAndPhoneUnique, normalizePhone } from "../utils/accountHelpers.js";
@@ -126,14 +134,43 @@ export const login = asyncHandler(async (req, res) => {
   }
 
   const normalizedEmail = String(req.body.email || "").toLowerCase().trim();
-  const user = await User.findOne({ email: normalizedEmail }).select("+password");
-  if (!user || !user.password || !(await user.comparePassword(req.body.password))) return res.status(401).json({ message: "Invalid email or password" });
+  const user = await User.findOne({ email: normalizedEmail }).select("+password +passwordSecurity");
+  if (!user || !user.password) {
+    return res.status(401).json({ message: "Invalid email or password" });
+  }
+  const activeLock = getActivePasswordLock(user);
+  if (activeLock.locked) {
+    return res.status(429).json({
+      message: activeLock.message,
+      locked: true,
+      lockedUntil: activeLock.lockedUntil,
+      retryAfterSeconds: activeLock.retryAfterSeconds,
+      lockStage: activeLock.lockStage,
+    });
+  }
+  const isMatch = await user.comparePassword(req.body.password);
+  if (!isMatch) {
+    const attempt = recordWrongPasswordAttempt(user, req.body.password);
+    await user.save({ validateBeforeSave: false });
+    if (attempt.locked) {
+      return res.status(429).json({
+        message: attempt.message,
+        locked: true,
+        lockedUntil: attempt.lockedUntil,
+        retryAfterSeconds: attempt.retryAfterSeconds,
+        lockStage: attempt.lockStage,
+        lockMinutes: attempt.lockMinutes,
+      });
+    }
+    return res.status(401).json({ message: "Invalid email or password" });
+  }
   if (user.status === "deleted") {
     return res.status(403).json({ message: "This account is in the removal drift list and cannot sign in." });
   }
   if (user.status !== "active") {
     return res.status(403).json({ message: user.banReason ? `Account restricted: ${user.banReason}` : "This account is currently banned or suspended" });
   }
+  resetPasswordSecurity(user);
   if (!user.uid) user.uid = await allocateUniqueUid(User, user.role);
   user.lastLoginAt = new Date();
   await user.save({ validateBeforeSave: false });
@@ -145,6 +182,15 @@ export const logout = (_req, res) => {
   res.clearCookie("token", { httpOnly: true, secure: process.env.COOKIE_SECURE === "true", sameSite: "lax" });
   res.json({ message: "Signed out" });
 };
+
+export const session = asyncHandler(async (req, res) => {
+  if (!req.user) return res.json({ user: null });
+  if (!req.user.uid) {
+    req.user.uid = await allocateUniqueUid(User, req.user.role);
+    await req.user.save({ validateBeforeSave: false });
+  }
+  res.json({ user: publicUser(req.user) });
+});
 
 export const me = asyncHandler(async (req, res) => {
   if (req.user && !req.user.uid) {
@@ -166,29 +212,124 @@ export const verifyEmail = asyncHandler(async (req, res) => {
 });
 
 export const forgotPassword = asyncHandler(async (req, res) => {
-  const user = await User.findOne({ email: req.body.email });
-  if (user) {
-    const rawToken = crypto.randomBytes(32).toString("hex");
-    user.resetPasswordToken = crypto.createHash("sha256").update(rawToken).digest("hex");
-    user.resetPasswordExpires = Date.now() + 60 * 60 * 1000;
-    await user.save({ validateBeforeSave: false });
-    const link = `${clientAppUrl}/reset-password?token=${rawToken}`;
-    try {
-      await sendAccountEmail({ to: user.email, subject: "Reset your LocalSphere password", text: `Reset your password within one hour: ${link}` });
-    } catch (error) {
-      console.error("Password reset requested but email delivery failed:", error);
-    }
+  const email = String(req.body.email || "").toLowerCase().trim();
+  const user = await User.findOne({ email }).select("+otpSecurity");
+  if (!user) {
+    return res.json({
+      message: "If an account exists for that email, a 1-minute OTP code has been sent.",
+      otpSent: true,
+      retryAfterSeconds: 60,
+      otpValidSeconds: 60,
+      expiresMinutes: 1,
+      nextPenaltyMinutes: 2,
+    });
   }
-  res.json({ message: "If an account exists for that email, password reset instructions have been sent." });
+  if (user.status === "deleted") {
+    return res.status(403).json({ message: "This account is in the removal drift list and cannot reset its password." });
+  }
+
+  const challenge = issueOtpChallenge(user, "forgot_password");
+  if (!challenge.allowed) {
+    return res.status(429).json({
+      message: challenge.message,
+      resendLocked: Boolean(challenge.resendLocked),
+      retryAfterSeconds: challenge.retryAfterSeconds,
+      resendAvailableAt: challenge.resendAvailableAt,
+      otpExpiresAt: challenge.otpExpiresAt,
+      nextPenaltyMinutes: challenge.nextPenaltyMinutes,
+      requestCount: challenge.requestCount,
+    });
+  }
+
+  await user.save({ validateBeforeSave: false });
+
+  try {
+    const sent = await sendOtpEmail({
+      to: user.email,
+      recipientName: user.name,
+      otp: challenge.otp,
+      purposeLabel: "Forgot Password Reset",
+      expiresMinutes: challenge.expiresMinutes,
+    });
+    if (!sent) {
+      clearOtpChallenge(user, "forgot_password");
+      await user.save({ validateBeforeSave: false });
+      return res.status(503).json({ message: "Email SMTP delivery is not configured on the server." });
+    }
+  } catch {
+    clearOtpChallenge(user, "forgot_password");
+    await user.save({ validateBeforeSave: false });
+    return res.status(502).json({ message: "Failed to send OTP email. Please try again shortly." });
+  }
+
+  res.json({
+    message: `OTP sent to ${user.email}. Valid for 1 minute.`,
+    otpSent: true,
+    requestCount: challenge.requestCount,
+    expiresMinutes: challenge.expiresMinutes,
+    otpValidSeconds: challenge.otpValidSeconds,
+    otpExpiresAt: challenge.expiresAt,
+    resendAvailableAt: challenge.resendAvailableAt,
+    retryAfterSeconds: challenge.retryAfterSeconds,
+    penaltyStage: challenge.penaltyStage,
+    nextPenaltyMinutes: challenge.nextPenaltyMinutes,
+  });
 });
 
 export const resetPassword = asyncHandler(async (req, res) => {
-  const token = crypto.createHash("sha256").update(req.body.token || "").digest("hex");
-  const user = await User.findOne({ resetPasswordToken: token, resetPasswordExpires: { $gt: Date.now() } }).select("+password");
+  const { token: rawToken, email, otp, password } = req.body;
+  if (typeof password !== "string" || password.length < 6 || password.length > 128) {
+    return res.status(400).json({ message: "New password must be between 6 and 128 characters" });
+  }
+
+  // Primary flow: Email + 6-digit OTP
+  if (email && otp) {
+    const normalizedEmail = String(email).toLowerCase().trim();
+    const user = await User.findOne({ email: normalizedEmail }).select("+password +otpSecurity +passwordSecurity");
+    if (!user) return res.status(400).json({ message: "Invalid email or OTP code." });
+
+    const verification = verifyOtpChallenge(user, "forgot_password", otp);
+    if (!verification.ok) {
+      await user.save({ validateBeforeSave: false });
+      return res.status(verification.status || 400).json({
+        message: verification.message,
+        expired: Boolean(verification.expired),
+        resendLocked: Boolean(verification.resendLocked),
+        retryAfterSeconds: verification.retryAfterSeconds,
+        penaltyMinutes: verification.penaltyMinutes,
+        nextPenaltyMinutes: verification.nextPenaltyMinutes,
+      });
+    }
+
+    const minLen = user.role === "admin" ? 6 : 10;
+    if (password.length < minLen) {
+      return res.status(400).json({ message: `Password must be at least ${minLen} characters for ${user.role} accounts.` });
+    }
+
+    user.password = password;
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpires = undefined;
+    clearOtpChallenge(user, "forgot_password");
+    resetPasswordSecurity(user);
+    await user.save();
+    return res.json({ message: "Password updated successfully. You can now sign in." });
+  }
+
+  // Legacy token link fallback
+  if (!rawToken) {
+    return res.status(400).json({ message: "Email and OTP code are required to reset your password." });
+  }
+  const token = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const user = await User.findOne({ resetPasswordToken: token, resetPasswordExpires: { $gt: Date.now() } }).select("+password +passwordSecurity");
   if (!user) return res.status(400).json({ message: "Password reset link is invalid or has expired" });
-  user.password = req.body.password;
+  const minLen = user.role === "admin" ? 6 : 10;
+  if (password.length < minLen) {
+    return res.status(400).json({ message: `Password must be at least ${minLen} characters.` });
+  }
+  user.password = password;
   user.resetPasswordToken = undefined;
   user.resetPasswordExpires = undefined;
+  resetPasswordSecurity(user);
   await user.save();
   res.json({ message: "Password updated. You can now sign in." });
 });

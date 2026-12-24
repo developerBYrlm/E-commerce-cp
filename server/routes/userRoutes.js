@@ -1,11 +1,12 @@
 import { Router } from "express";
-import { adminUsers, followService, followShop, getDiscoveryHistory, getFollowing, getWishlist, toggleWishlist, updatePassword, updateProfile, updateSubscription, updateUserStatus } from "../controllers/userController.js";
+import { adminUsers, followService, followShop, getDiscoveryHistory, getFollowing, getWishlist, sendChangePasswordOtp, toggleWishlist, updatePassword, updateProfile, updateSubscription, updateUserStatus } from "../controllers/userController.js";
 import { authorize, protect } from "../middlewares/authMiddleware.js";
 import { body } from "express-validator";
 import { validate } from "../middlewares/validate.js";
 const router = Router();
 router.put("/subscription", protect, authorize("owner"), updateSubscription);
 router.patch("/me", protect, body("email").optional().isEmail().normalizeEmail(), body("name").optional().isString().trim().isLength({ min: 2, max: 80 }), validate, updateProfile);
+router.post("/me/password/send-otp", protect, sendChangePasswordOtp);
 router.patch("/me/password", protect, updatePassword);
 router.put("/follow/:shopId", protect, followShop);
 router.put("/follow-service/:serviceId", protect, followService);

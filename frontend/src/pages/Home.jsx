@@ -38,7 +38,7 @@ import { VerifiedBadge, isVerified } from "../utils/verification";
 class ClipsErrorBoundary extends Component {
   state = { hasError: false };
   static getDerivedStateFromError() { return { hasError: true }; }
-  componentDidCatch(err) { console.warn("ClipsErrorBoundary caught:", err); }
+  componentDidCatch() {}
   render() {
     if (this.state.hasError) return null;
     return this.props.children;

@@ -22,6 +22,13 @@ import {
 } from "../utils/accountHelpers.js";
 import { cascadeDeleteUser, purgeExpiredBannedResources, purgeExpiredDriftUsers } from "../utils/driftCleanup.js";
 import { ensureGeoPointOrFallback } from "../utils/bangladeshLocation.js";
+import { sendOtpEmail } from "../utils/email.js";
+import {
+  clearOtpChallenge,
+  issueOtpChallenge,
+  resetPasswordSecurity,
+  verifyOtpChallenge,
+} from "../utils/securityOtp.js";
 
 function applyBanRetentionFields(doc, nextStatus) {
   if (nextStatus === "banned") {
@@ -85,6 +92,8 @@ function serializeAdminUserRow(u) {
   delete obj.password;
   delete obj.verificationToken;
   delete obj.resetPasswordToken;
+  delete obj.otpSecurity;
+  delete obj.passwordSecurity;
   const isOwner = obj.role === "owner";
   const subSummary = isOwner ? summarizeSubscriptionHistory(obj) : null;
   return {
@@ -822,18 +831,105 @@ export const updateUserByAdmin = asyncHandler(async (req, res) => {
 
 export const setUserPasswordByAdmin = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const { newPassword } = req.body;
+  const { newPassword, otp } = req.body;
   if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid user ID" });
   if (typeof newPassword !== "string" || newPassword.length < 6 || newPassword.length > 128) {
     return res.status(400).json({ message: "New password must be between 6 and 128 characters" });
   }
 
-  const target = await User.findById(id).select("+password");
+  const target = await User.findById(id).select("+password +otpSecurity +passwordSecurity");
   if (!target) return res.status(404).json({ message: "User not found" });
 
+  // Customer & Shop Owner password updates by Admin require NO OTP.
+  // Admin password updates (self OR another admin) ALWAYS require OTP sent to the target admin's email.
+  if (target.role === "admin") {
+    const purpose =
+      String(target._id) === String(req.user._id)
+        ? "change_password"
+        : "admin_change_admin_password";
+    const verification = verifyOtpChallenge(target, purpose, otp);
+    if (!verification.ok) {
+      await target.save({ validateBeforeSave: false });
+      return res.status(verification.status || 400).json({
+        message: verification.message,
+        otpRequired: true,
+        targetEmail: target.email,
+        expired: Boolean(verification.expired),
+        resendLocked: Boolean(verification.resendLocked),
+        retryAfterSeconds: verification.retryAfterSeconds,
+        penaltyMinutes: verification.penaltyMinutes,
+        nextPenaltyMinutes: verification.nextPenaltyMinutes,
+      });
+    }
+    clearOtpChallenge(target, purpose);
+  }
+
   target.password = newPassword;
+  resetPasswordSecurity(target);
   await target.save();
   res.json({ message: `Password updated for ${target.name} (${target.uid || target.email})` });
+});
+
+export const sendAdminPasswordOtp = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid admin ID" });
+
+  const targetAdmin = await User.findById(id).select("+otpSecurity");
+  if (!targetAdmin || targetAdmin.role !== "admin") {
+    return res.status(404).json({ message: "Admin account not found" });
+  }
+
+  const isSelf = String(targetAdmin._id) === String(req.user._id);
+  const purpose = isSelf ? "change_password" : "admin_change_admin_password";
+  const challenge = issueOtpChallenge(targetAdmin, purpose);
+  if (!challenge.allowed) {
+    return res.status(429).json({
+      message: challenge.message,
+      resendLocked: Boolean(challenge.resendLocked),
+      retryAfterSeconds: challenge.retryAfterSeconds,
+      resendAvailableAt: challenge.resendAvailableAt,
+      otpExpiresAt: challenge.otpExpiresAt,
+      nextPenaltyMinutes: challenge.nextPenaltyMinutes,
+      requestCount: challenge.requestCount,
+    });
+  }
+
+  await targetAdmin.save({ validateBeforeSave: false });
+
+  try {
+    const sent = await sendOtpEmail({
+      to: targetAdmin.email,
+      recipientName: targetAdmin.name,
+      otp: challenge.otp,
+      purposeLabel: isSelf
+        ? "Admin Profile Password Update"
+        : `Admin Password Change Requested by ${req.user.name || "Admin"}`,
+      expiresMinutes: challenge.expiresMinutes,
+    });
+    if (!sent) {
+      clearOtpChallenge(targetAdmin, purpose);
+      await targetAdmin.save({ validateBeforeSave: false });
+      return res.status(503).json({ message: "Email SMTP delivery is not configured on the server." });
+    }
+  } catch {
+    clearOtpChallenge(targetAdmin, purpose);
+    await targetAdmin.save({ validateBeforeSave: false });
+    return res.status(502).json({ message: "Failed to send OTP email. Please try again shortly." });
+  }
+
+  res.json({
+    message: `OTP sent to ${targetAdmin.email}. Valid for 1 minute.`,
+    otpSent: true,
+    targetEmail: targetAdmin.email,
+    requestCount: challenge.requestCount,
+    expiresMinutes: challenge.expiresMinutes,
+    otpValidSeconds: challenge.otpValidSeconds,
+    otpExpiresAt: challenge.expiresAt,
+    resendAvailableAt: challenge.resendAvailableAt,
+    retryAfterSeconds: challenge.retryAfterSeconds,
+    penaltyStage: challenge.penaltyStage,
+    nextPenaltyMinutes: challenge.nextPenaltyMinutes,
+  });
 });
 
 export const updateUserAccountStatus = asyncHandler(async (req, res) => {
@@ -1057,10 +1153,10 @@ export const updateAdmin = asyncHandler(async (req, res) => {
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid admin ID" });
 
-  const admin = await User.findById(id).select("+password");
+  const admin = await User.findById(id).select("+password +otpSecurity +passwordSecurity");
   if (!admin || admin.role !== "admin") return res.status(404).json({ message: "Admin account not found" });
 
-  const { name, email, phone, password } = req.body;
+  const { name, email, phone, password, otp } = req.body;
   if (email !== undefined || phone !== undefined) {
     const conflict = await assertEmailAndPhoneUnique(User, {
       email: email !== undefined ? email : undefined,
@@ -1070,17 +1166,38 @@ export const updateAdmin = asyncHandler(async (req, res) => {
     if (conflict) return res.status(409).json({ message: conflict.message, field: conflict.field });
   }
 
+  if (password !== undefined && String(password).trim()) {
+    if (String(password).length < 6 || String(password).length > 128) {
+      return res.status(400).json({ message: "Password must be between 6 and 128 characters" });
+    }
+    const purpose =
+      String(admin._id) === String(req.user._id)
+        ? "change_password"
+        : "admin_change_admin_password";
+    const verification = verifyOtpChallenge(admin, purpose, otp);
+    if (!verification.ok) {
+      await admin.save({ validateBeforeSave: false });
+      return res.status(verification.status || 400).json({
+        message: verification.message,
+        otpRequired: true,
+        targetEmail: admin.email,
+        expired: Boolean(verification.expired),
+        resendLocked: Boolean(verification.resendLocked),
+        retryAfterSeconds: verification.retryAfterSeconds,
+        penaltyMinutes: verification.penaltyMinutes,
+        nextPenaltyMinutes: verification.nextPenaltyMinutes,
+      });
+    }
+    admin.password = String(password);
+    clearOtpChallenge(admin, purpose);
+    resetPasswordSecurity(admin);
+  }
+
   if (name !== undefined && String(name).trim()) admin.name = String(name).trim();
   if (email !== undefined && String(email).trim()) admin.email = String(email).toLowerCase().trim();
   if (phone !== undefined) {
     admin.phone = String(phone || "").trim();
     admin.phoneNormalized = normalizePhone(admin.phone);
-  }
-  if (password !== undefined && String(password).trim()) {
-    if (String(password).length < 6) {
-      return res.status(400).json({ message: "Password must be at least 6 characters" });
-    }
-    admin.password = String(password);
   }
 
   await admin.save();

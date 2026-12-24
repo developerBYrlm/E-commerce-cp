@@ -12,6 +12,7 @@ import {
   listAdmins,
   listModerationQueue,
   moderateResource,
+  sendAdminPasswordOtp,
   setUserPasswordByAdmin,
   updateAdmin,
   updateResourceByAdmin,
@@ -42,6 +43,7 @@ router.delete("/resources/:kind/:id", deleteResourceByAdmin);
 
 router.get("/admins", listAdmins);
 router.post("/admins", createAdmin);
+router.post("/admins/:id/password/send-otp", sendAdminPasswordOtp);
 router.patch("/admins/:id", updateAdmin);
 
 export default router;

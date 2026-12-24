@@ -10,6 +10,7 @@ import { useCollection } from "../hooks/useApi";
 import LocationFields from "../components/LocationFields";
 import ModernAuthLoader from "../components/ModernAuthLoader";
 import BrandLogo from "../components/BrandLogo";
+import { formatCountdown, useCountdown } from "../utils/countdown";
 
 const MIN_LOADING_TIME = 1500;
 
@@ -22,6 +23,16 @@ export default function AuthPage({ mode = "login" }) {
   const [loadingStep, setLoadingStep] = useState(1);
   const [notice, setNotice] = useState("");
   const [formError, setFormError] = useState("");
+  const [forgotOtpSent, setForgotOtpSent] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotOtp, setForgotOtp] = useState("");
+  const [forgotNewPassword, setForgotNewPassword] = useState("");
+  const [forgotOtpInfo, setForgotOtpInfo] = useState(null);
+  const [sendingForgotOtp, setSendingForgotOtp] = useState(false);
+  const [resendSeconds, setResendSeconds] = useCountdown(0);
+  const [otpValidSeconds, setOtpValidSeconds] = useCountdown(0);
+  const [otpPenaltyLocked, setOtpPenaltyLocked] = useState(false);
+  const [lockSeconds, setLockSeconds] = useCountdown(0);
   const [location, setLocation] = useState({});
   const [shopCategories, setShopCategories] = useState([]);
   const googleButtonRef = useRef(null);
@@ -163,11 +174,15 @@ export default function AuthPage({ mode = "login" }) {
 
     try {
       if (mode === "login") {
+        if (lockSeconds > 0) {
+          throw new Error(`Too many repeated incorrect attempts. Wait ${formatCountdown(lockSeconds)}.`);
+        }
         const [result] = await Promise.all([
           login(values).catch((err) => ({ error: err })),
           minWait,
         ]);
         if (result?.error) throw result.error;
+        setLockSeconds(0);
         toast.success("Welcome back!");
         navigate(redirectTarget, { replace: true });
       } else if (registerMode) {
@@ -182,12 +197,30 @@ export default function AuthPage({ mode = "login" }) {
           : "/login";
         navigate(loginUrl, { replace: true });
       } else if (mode === "forgot") {
-        const [result] = await Promise.all([
-          api.post("/auth/forgot-password", values).catch((err) => ({ error: err })),
-          minWait,
-        ]);
-        if (result?.error) throw result.error;
-        setNotice(result.data?.message || "Password reset instructions sent");
+        if (!forgotOtpSent) {
+          const targetEmail = String(values.email || forgotEmail || "").trim();
+          const { data } = await api.post("/auth/forgot-password", { email: targetEmail });
+          setForgotEmail(targetEmail);
+          setForgotOtpSent(true);
+          setForgotOtpInfo(data);
+          setOtpValidSeconds(data.otpValidSeconds || 60);
+          setResendSeconds(data.retryAfterSeconds || 60);
+          setOtpPenaltyLocked(false);
+          toast.success(data.message || "OTP sent to your email! (Valid for 1 min)");
+        } else {
+          if (!forgotOtp.trim()) throw new Error("Please enter the 6-digit OTP code from your email.");
+          if (forgotNewPassword.length < 6) throw new Error("New password must be at least 6 characters.");
+          const { data } = await api.post("/auth/reset-password", {
+            email: forgotEmail,
+            otp: forgotOtp.trim(),
+            password: forgotNewPassword,
+          });
+          setNotice(data?.message || "Password updated successfully. You can now sign in.");
+          setResendSeconds(0);
+          setOtpValidSeconds(0);
+          setOtpPenaltyLocked(false);
+          toast.success("Password reset successfully!");
+        }
       } else if (mode === "reset") {
         const token = params.get("token");
         const [result] = await Promise.all([
@@ -198,6 +231,16 @@ export default function AuthPage({ mode = "login" }) {
         setNotice(result.data?.message || "Password updated successfully");
       }
     } catch (error) {
+      const retry = error?.data?.retryAfterSeconds || 0;
+      if (error?.data?.locked && retry > 0) {
+        setLockSeconds(retry);
+      } else if (mode === "forgot" && error?.data?.resendLocked && retry > 0) {
+        setOtpPenaltyLocked(true);
+        setOtpValidSeconds(0);
+        setResendSeconds(retry);
+      } else if (mode === "forgot" && retry > 0) {
+        setResendSeconds(retry);
+      }
       setFormError(error.message);
       if (error?.data?.field === "email" || String(error.message || "").toLowerCase().includes("email")) {
         setError("email", { type: "server", message: error.message });
@@ -207,6 +250,27 @@ export default function AuthPage({ mode = "login" }) {
       clearTimeout(stepTimer);
       setBusy(false);
       setLoadingStep(1);
+    }
+  }
+
+  async function handleResendForgotOtp() {
+    if (sendingForgotOtp || resendSeconds > 0 || !forgotEmail) return;
+    setFormError("");
+    setSendingForgotOtp(true);
+    try {
+      const { data } = await api.post("/auth/forgot-password", { email: forgotEmail });
+      setForgotOtpInfo(data);
+      setOtpValidSeconds(data.otpValidSeconds || 60);
+      setResendSeconds(data.retryAfterSeconds || 60);
+      setOtpPenaltyLocked(false);
+      toast.success(data.message || "New 1-minute OTP sent!");
+    } catch (error) {
+      const retry = error?.data?.retryAfterSeconds || 0;
+      if (retry > 0) setResendSeconds(retry);
+      setFormError(error.message);
+      toast.error(error.message);
+    } finally {
+      setSendingForgotOtp(false);
     }
   }
 
@@ -232,10 +296,25 @@ export default function AuthPage({ mode = "login" }) {
           <span>Please log in to send a message to the shop owner. (দোকানদারকে মেসেজ পাঠাতে দয়া করে লগইন করুন)</span>
         </div>
       )}
-      {notice ? <div className="mt-7 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}{mode === "reset" && <Link to="/login" className="mt-3 flex items-center gap-1 font-bold">Sign in <ArrowRight size={14} /></Link>}</div> : <form onSubmit={handleSubmit(onSubmit)} className="mt-7 space-y-4">
+      {notice ? (
+        <div className="mt-7 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+          {notice}
+          {(mode === "reset" || mode === "forgot") && (
+            <Link to="/login" className="mt-3 flex items-center gap-1 font-bold text-forest hover:underline">
+              Sign in <ArrowRight size={14} />
+            </Link>
+          )}
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit(onSubmit)} className="mt-7 space-y-4">
         {formError && (
           <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-semibold text-rose-700 shadow-2xs">
             {formError}
+            {lockSeconds > 0 && (
+              <span className="mt-1 block font-mono text-xs text-rose-800">
+                Try again in {formatCountdown(lockSeconds)}
+              </span>
+            )}
           </div>
         )}
         {registerMode && <><label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Your name</span><input className="input input-bordered w-full rounded-xl bg-white" placeholder="Alex Morgan" {...register("name", { required: "Please enter your name", minLength: { value: 2, message: "Name must be at least 2 characters" } })} />{errors.name && <span className="text-xs text-red-600">{errors.name.message}</span>}</label>
@@ -271,7 +350,84 @@ export default function AuthPage({ mode = "login" }) {
             />
           </div>
           {selectedRole === "owner" && <fieldset className="rounded-2xl border border-slate-100 bg-white p-3.5 sm:p-4"><legend className="px-1 text-sm font-bold text-forest">Business categories (choose at least one)</legend>{categoryQuery.isLoading ? <p className="text-xs text-slate-500">Loading categories…</p> : categoryQuery.isError ? <p role="alert" className="text-xs text-red-700">{categoryQuery.error.message}</p> : <div className="grid max-h-48 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">{(categoryQuery.data?.items || []).filter((item) => ["shop", "all"].includes(item.type)).slice().sort((a, b) => a.name.localeCompare(b.name)).map((category) => <label key={category._id} className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" className="checkbox checkbox-sm checkbox-success" checked={shopCategories.includes(category._id)} onChange={(event) => setShopCategories((current) => event.target.checked ? [...current, category._id] : current.filter((id) => id !== category._id))} />{category.name}</label>)}</div>}{shopCategories.length > 10 && <p className="mt-2 text-xs text-red-600">Select no more than 10 categories.</p>}</fieldset>}</>}
-        {(mode === "login" || registerMode || mode === "forgot") && <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Email address{registerMode ? " (unique per account)" : ""}</span><input type="email" className="input input-bordered w-full rounded-xl bg-white" placeholder="you@example.com" {...register("email", { required: "Email is required", pattern: { value: /^\S+@\S+\.\S+$/, message: "Enter a valid email" } })} />{errors.email && <span className="text-xs text-red-600">{errors.email.message}</span>}</label>}
+        {(mode === "login" || registerMode || (mode === "forgot" && !forgotOtpSent)) && <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Email address{registerMode ? " (unique per account)" : ""}</span><input type="email" className="input input-bordered w-full rounded-xl bg-white" placeholder="you@example.com" {...register("email", { required: "Email is required", pattern: { value: /^\S+@\S+\.\S+$/, message: "Enter a valid email" } })} />{errors.email && <span className="text-xs text-red-600">{errors.email.message}</span>}</label>}
+        {mode === "forgot" && forgotOtpSent && (
+          <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-forest">OTP sent to {forgotEmail}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotOtpSent(false);
+                  setForgotOtp("");
+                  setForgotNewPassword("");
+                }}
+                className="font-semibold text-emerald-700 hover:underline"
+              >
+                Change email
+              </button>
+            </div>
+            <label className="form-control gap-1.5">
+              <span className="text-xs font-semibold text-forest">
+                6-digit Email OTP{" "}
+                {otpPenaltyLocked && resendSeconds > 0
+                  ? `(Resend locked: ${formatCountdown(resendSeconds)})`
+                  : otpValidSeconds > 0
+                    ? `(Valid for ${formatCountdown(otpValidSeconds)})`
+                    : "(Expired — valid for 1 min each)"}
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                value={forgotOtp}
+                onChange={(e) => setForgotOtp(e.target.value.replace(/\D/g, ""))}
+                placeholder="Enter 6-digit OTP"
+                className="input input-bordered w-full rounded-xl bg-white font-mono tracking-[0.25em]"
+              />
+            </label>
+            <label className="form-control gap-1.5">
+              <span className="text-xs font-semibold text-forest">New password (min 10 chars; 6 for admin)</span>
+              <span className="relative block">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={6}
+                  value={forgotNewPassword}
+                  onChange={(e) => setForgotNewPassword(e.target.value)}
+                  placeholder="Enter new password"
+                  className="input input-bordered w-full rounded-xl bg-white pr-11"
+                />
+                <button
+                  type="button"
+                  aria-label="Toggle password visibility"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-forest transition"
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </span>
+            </label>
+            <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
+              <span className="text-slate-500">
+                Each OTP valid 1m · 2 wrong OTPs lock resend ({forgotOtpInfo?.nextPenaltyMinutes || 2}m)
+              </span>
+              <button
+                type="button"
+                onClick={handleResendForgotOtp}
+                disabled={sendingForgotOtp || resendSeconds > 0}
+                className="font-bold text-emerald-800 disabled:text-slate-400"
+              >
+                {sendingForgotOtp
+                  ? "Sending..."
+                  : resendSeconds > 0
+                    ? `Resend in ${formatCountdown(resendSeconds)}`
+                    : "Resend OTP (1m)"}
+              </button>
+            </div>
+          </div>
+        )}
         {(mode === "login" || registerMode || mode === "reset") && (
           <label className="form-control gap-2">
             <span className="text-sm font-semibold text-forest">Password</span>
@@ -296,7 +452,7 @@ export default function AuthPage({ mode = "login" }) {
         )}
         {mode === "login" && <div className="text-right"><Link to="/forgot-password" className="text-xs font-semibold text-emerald-700">Forgot password?</Link></div>}
         <button
-          disabled={busy}
+          disabled={busy || (mode === "login" && lockSeconds > 0)}
           className="btn relative w-full overflow-hidden rounded-xl border-0 bg-forest text-white transition hover:bg-forest/90"
         >
           {busy ? (
@@ -318,17 +474,22 @@ export default function AuthPage({ mode = "login" }) {
           ) : (
             <>
               {mode === "login"
-                ? "Sign in"
+                ? lockSeconds > 0
+                  ? `Locked (${formatCountdown(lockSeconds)})`
+                  : "Sign in"
                 : registerMode
                   ? "Create your account"
                   : mode === "forgot"
-                    ? "Send reset instructions"
+                    ? forgotOtpSent
+                      ? "Verify OTP & Reset Password"
+                      : "Send OTP Code"
                     : "Update password"}
               <ArrowRight size={17} />
             </>
           )}
         </button>
-      </form>}
+      </form>
+      )}
       {mode === "login" && <div className="mt-5">
         {googleClientId
           ? <div ref={googleButtonRef} className="flex min-h-10 justify-center" />

@@ -280,7 +280,7 @@ export default function City3DWorld() {
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     container.innerHTML = "";
@@ -969,13 +969,16 @@ export default function City3DWorld() {
     renderer.domElement.addEventListener("pointermove", onPointerMove);
 
     let animId;
-    const clock = new THREE.Clock();
+    const startTime = performance.now();
+    let lastTime = startTime;
     const roadY = 0.38;
 
     const renderLoop = () => {
       animId = requestAnimationFrame(renderLoop);
-      const delta = Math.min(0.05, clock.getDelta());
-      const elapsed = clock.getElapsedTime();
+      const now = performance.now();
+      const delta = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      const elapsed = (now - startTime) / 1000;
+      lastTime = now;
 
       if (flyTargetRef.current) {
         controls.target.lerp(flyTargetRef.current, 0.08);

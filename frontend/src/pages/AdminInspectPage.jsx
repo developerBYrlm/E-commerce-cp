@@ -10,6 +10,7 @@ import {
   Crown,
   Edit3,
   Eye,
+  EyeOff,
   KeyRound,
   Mail,
   MapPin,
@@ -168,6 +169,7 @@ export default function AdminInspectPage() {
   const [bioForm, setBioForm] = useState({});
   const [bioLocation, setBioLocation] = useState({});
   const [newPassword, setNewPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
 
   // Inline resource editor & inspector preview (shop | product | service | campaign)
   const [editingResource, setEditingResource] = useState(null); // { kind, id, values }
@@ -1031,19 +1033,35 @@ export default function AdminInspectPage() {
             </section>
           )}
 
-          {/* Direct Password Reset */}
+          {/* Direct Password Reset (No OTP required for Customer & Shop Owner) */}
           <form onSubmit={handleUpdatePassword} className="flex flex-col gap-3 rounded-3xl bg-white p-5 shadow-sm sm:flex-row sm:items-end">
             <div className="flex-1">
-              <label className="text-xs font-extrabold text-forest flex items-center gap-1.5">
-                <KeyRound size={15} /> Change Password for {targetUser.name}
+              <label className="text-xs font-extrabold text-forest flex flex-wrap items-center gap-1.5">
+                <KeyRound size={15} />
+                <span>Change Password for {targetUser.name}</span>
+                {targetUser.role !== "admin" && (
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    No OTP required
+                  </span>
+                )}
               </label>
-              <input
-                type="text"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Enter new password (min 6 characters)..."
-                className="mt-1.5 input input-sm input-bordered w-full rounded-xl bg-slate-50"
-              />
+              <div className="relative mt-1.5">
+                <input
+                  type={showNewPassword ? "text" : "password"}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter new password (min 6 characters)..."
+                  className="input input-sm input-bordered w-full rounded-xl bg-slate-50 pr-10"
+                />
+                <button
+                  type="button"
+                  aria-label="Toggle password visibility"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-forest transition"
+                >
+                  {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             </div>
             <button
               type="submit"

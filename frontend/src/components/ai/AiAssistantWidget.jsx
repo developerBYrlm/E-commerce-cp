@@ -152,6 +152,10 @@ export default function AiAssistantWidget() {
     setInputText("");
     setSending(true);
 
+    // Random realistic typing delay between 2 and 3 seconds (counting API round-trip)
+    const targetDelayMs = 2000 + Math.floor(Math.random() * 1001);
+    const startMs = Date.now();
+
     try {
       const { data } = await api.post(
         "/ai-assistant/message",
@@ -162,6 +166,11 @@ export default function AiAssistantWidget() {
         },
         { headers: { "x-ai-session": sessionToken } }
       );
+      const elapsed = Date.now() - startMs;
+      const remaining = Math.max(0, targetDelayMs - elapsed);
+      if (remaining > 0) {
+        await new Promise((resolve) => setTimeout(resolve, remaining));
+      }
       if (Array.isArray(data?.session?.messages)) {
         setMessages(data.session.messages);
       } else if (data?.reply) {

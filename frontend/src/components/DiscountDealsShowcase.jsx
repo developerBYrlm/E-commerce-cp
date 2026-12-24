@@ -266,7 +266,17 @@ function ProductAdWindowFrame({
             <Card3DTilt
               maxTilt={10}
               scale={1.01}
-              className="group/img relative overflow-hidden rounded-2xl border border-forest/10 bg-slate-950 shadow-md dark:border-white/15"
+              onClick={() => currentDeal?._id && navigate(`/products/${currentDeal._id}`)}
+              role="link"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if ((e.key === "Enter" || e.key === " ") && currentDeal?._id) {
+                  e.preventDefault();
+                  navigate(`/products/${currentDeal._id}`);
+                }
+              }}
+              aria-label={`View ${currentDeal.name}`}
+              className="group/img relative cursor-pointer overflow-hidden rounded-2xl border border-forest/10 bg-slate-950 shadow-md dark:border-white/15"
             >
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-900 sm:aspect-[16/9]">
                 {activeImage ? (

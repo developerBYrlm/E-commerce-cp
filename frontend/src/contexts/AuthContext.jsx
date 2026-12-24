@@ -10,15 +10,15 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true;
-    api.get("/auth/me").then(({ data }) => {
+    api.get("/auth/session").then(({ data }) => {
       if (active) {
-        setUser(data.user);
+        setUser(data.user || null);
         if (data.user?._id) {
           localStorage.setItem("ls_current_user_id", String(data.user._id));
         }
       }
     })
-      .catch((error) => { if (error.status !== 401) console.error("Unable to restore the saved session:", error); })
+      .catch(() => {})
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
@@ -83,12 +83,12 @@ export function AuthProvider({ children }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const { data } = await api.get("/auth/me");
-      setUser(data.user);
+      const { data } = await api.get("/auth/session");
+      setUser(data.user || null);
       if (data.user?._id) {
         localStorage.setItem("ls_current_user_id", String(data.user._id));
       }
-      return data.user;
+      return data.user || null;
     } catch {
       return null;
     }

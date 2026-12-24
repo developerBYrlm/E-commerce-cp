@@ -53,8 +53,8 @@ export default function AdsClipsShowcase() {
         if (!mounted) return;
         const list = Array.isArray(data?.clips) ? data.clips : [];
         setClips(list);
-      } catch (err) {
-        console.warn("Unable to load ranked Clips showcase:", err);
+      } catch {
+        // Silent fallback so unauthenticated/offline showcase loads cleanly without console noise
       } finally {
         if (mounted) setLoading(false);
       }

@@ -1,3 +1,4 @@
+import toast from "react-hot-toast";
 import { formatCurrency } from "./currency.js";
 
 function escapeHtml(value) {
@@ -450,18 +451,18 @@ export function openDocumentInNewTab(html, fileName = "LocalSphere-Document") {
     link.click();
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(blobUrl), 180000);
-  } catch (err) {
-    console.error("Failed to open document tab via Blob URL:", err);
+  } catch {
     try {
       const fallbackTab = window.open("", "_blank");
       if (fallbackTab && fallbackTab.document) {
         fallbackTab.document.open();
         fallbackTab.document.write(html);
         fallbackTab.document.close();
+      } else {
+        toast.error("Please allow pop-ups to view the document in a new tab.");
       }
-    } catch (e2) {
-      console.error("Direct write fallback failed:", e2);
-      alert("Please allow pop-ups to view the document in a new tab.");
+    } catch {
+      toast.error("Please allow pop-ups to view the document in a new tab.");
     }
   }
 }
@@ -753,7 +754,15 @@ export function printOrderInvoice(order) {
         document.body.removeChild(a);
         setTimeout(function() { URL.revokeObjectURL(url); }, 2000);
       } catch (e) {
-        alert("Failed to download file. You can use the Print / Save as PDF button.");
+        var notice = document.getElementById('download-notice');
+        if (!notice) {
+          notice = document.createElement('div');
+          notice.id = 'download-notice';
+          notice.style.cssText = 'position:fixed;bottom:16px;right:16px;background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;font:600 12px sans-serif;z-index:9999;';
+          document.body.appendChild(notice);
+        }
+        notice.textContent = 'Download unavailable — use the Print / Save as PDF button.';
+        setTimeout(function() { if (notice && notice.parentNode) notice.parentNode.removeChild(notice); }, 4000);
       }
     }
   </script>
@@ -978,7 +987,15 @@ export function printBookingVoucher(booking) {
         document.body.removeChild(a);
         setTimeout(function() { URL.revokeObjectURL(url); }, 2000);
       } catch (e) {
-        alert("Failed to download file. You can use the Print / Save as PDF button.");
+        var notice = document.getElementById('download-notice');
+        if (!notice) {
+          notice = document.createElement('div');
+          notice.id = 'download-notice';
+          notice.style.cssText = 'position:fixed;bottom:16px;right:16px;background:#1e293b;color:#fff;padding:10px 14px;border-radius:10px;font:600 12px sans-serif;z-index:9999;';
+          document.body.appendChild(notice);
+        }
+        notice.textContent = 'Download unavailable — use the Print / Save as PDF button.';
+        setTimeout(function() { if (notice && notice.parentNode) notice.parentNode.removeChild(notice); }, 4000);
       }
     }
   </script>

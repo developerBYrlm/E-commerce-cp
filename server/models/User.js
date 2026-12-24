@@ -52,6 +52,21 @@ const userSchema = new mongoose.Schema({
   verificationToken: String,
   resetPasswordToken: String,
   resetPasswordExpires: Date,
+  otpSecurity: {
+    type: mongoose.Schema.Types.Mixed,
+    default: {},
+    select: false,
+  },
+  passwordSecurity: {
+    type: {
+      lastWrongHash: { type: String, default: "" },
+      sameWrongCount: { type: Number, default: 0 },
+      lockStage: { type: Number, default: 0 },
+      lockedUntil: { type: Date, default: null },
+    },
+    default: () => ({ lastWrongHash: "", sameWrongCount: 0, lockStage: 0, lockedUntil: null }),
+    select: false,
+  },
   location: { type: { type: String, enum: ["Point"], default: "Point" }, coordinates: { type: [Number], default: [0, 0] } },
   following: [{ type: mongoose.Schema.Types.ObjectId, ref: "Shop" }],
   followingServices: [{ type: mongoose.Schema.Types.ObjectId, ref: "Service" }],

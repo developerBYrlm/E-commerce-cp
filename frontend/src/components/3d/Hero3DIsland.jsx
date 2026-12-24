@@ -713,7 +713,7 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
       renderer.setSize(width, height);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.14;
       container.innerHTML = "";
@@ -1787,11 +1787,14 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
 
     // Animation Loop
     let animId;
-    const clock = new THREE.Clock();
+    const startTime = performance.now();
+    let lastTime = startTime;
     const renderLoop = () => {
       animId = requestAnimationFrame(renderLoop);
-      const delta = clock.getDelta();
-      const time = clock.getElapsedTime();
+      const now = performance.now();
+      const delta = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
+      const time = (now - startTime) / 1000;
+      lastTime = now;
 
       controls.update();
 

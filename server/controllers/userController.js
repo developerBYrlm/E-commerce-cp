@@ -5,7 +5,13 @@ import Service from "../models/Service.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import crypto from "node:crypto";
 import mongoose from "mongoose";
-import { sendAccountEmail } from "../utils/email.js";
+import { sendAccountEmail, sendOtpEmail } from "../utils/email.js";
+import {
+  clearOtpChallenge,
+  issueOtpChallenge,
+  resetPasswordSecurity,
+  verifyOtpChallenge,
+} from "../utils/securityOtp.js";
 import { ensureGeoPointOrFallback, isValidBangladeshLocation, normalizeGeoPoint } from "../utils/bangladeshLocation.js";
 import Category from "../models/Category.js";
 import {
@@ -127,17 +133,87 @@ export const updateProfile = asyncHandler(async (req, res) => {
   } });
 });
 
+export const sendChangePasswordOtp = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user.id).select("+otpSecurity");
+  if (!user) return res.status(404).json({ message: "Account not found" });
+
+  const challenge = issueOtpChallenge(user, "change_password");
+  if (!challenge.allowed) {
+    return res.status(429).json({
+      message: challenge.message,
+      resendLocked: Boolean(challenge.resendLocked),
+      retryAfterSeconds: challenge.retryAfterSeconds,
+      resendAvailableAt: challenge.resendAvailableAt,
+      otpExpiresAt: challenge.otpExpiresAt,
+      nextPenaltyMinutes: challenge.nextPenaltyMinutes,
+      requestCount: challenge.requestCount,
+    });
+  }
+
+  await user.save({ validateBeforeSave: false });
+
+  try {
+    const sent = await sendOtpEmail({
+      to: user.email,
+      recipientName: user.name,
+      otp: challenge.otp,
+      purposeLabel: "Profile Password Update",
+      expiresMinutes: challenge.expiresMinutes,
+    });
+    if (!sent) {
+      clearOtpChallenge(user, "change_password");
+      await user.save({ validateBeforeSave: false });
+      return res.status(503).json({ message: "Email SMTP delivery is not configured on the server." });
+    }
+  } catch {
+    clearOtpChallenge(user, "change_password");
+    await user.save({ validateBeforeSave: false });
+    return res.status(502).json({ message: "Failed to send OTP email. Please try again shortly." });
+  }
+
+  res.json({
+    message: `OTP sent to ${user.email}. Valid for 1 minute.`,
+    otpSent: true,
+    email: user.email,
+    requestCount: challenge.requestCount,
+    expiresMinutes: challenge.expiresMinutes,
+    otpValidSeconds: challenge.otpValidSeconds,
+    otpExpiresAt: challenge.expiresAt,
+    resendAvailableAt: challenge.resendAvailableAt,
+    retryAfterSeconds: challenge.retryAfterSeconds,
+    penaltyStage: challenge.penaltyStage,
+    nextPenaltyMinutes: challenge.nextPenaltyMinutes,
+  });
+});
+
 export const updatePassword = asyncHandler(async (req, res) => {
-  const { currentPassword, newPassword } = req.body;
+  const { newPassword, otp } = req.body;
   const minLen = req.user?.role === "admin" ? 6 : 10;
   if (typeof newPassword !== "string" || newPassword.length < minLen || newPassword.length > 128) {
     return res.status(400).json({ message: `New password must be between ${minLen} and 128 characters` });
   }
-  const user = await User.findById(req.user.id).select("+password");
-  if (!user?.password || typeof currentPassword !== "string" || !(await user.comparePassword(currentPassword))) {
-    return res.status(400).json({ message: "Current password is incorrect" });
+
+  const user = await User.findById(req.user.id).select("+password +otpSecurity +passwordSecurity");
+  if (!user) return res.status(404).json({ message: "Account not found" });
+
+  // OTP is required for ALL roles (customer, owner, AND admin) when updating their own password.
+  // No current password is required or checked.
+  const verification = verifyOtpChallenge(user, "change_password", otp);
+  if (!verification.ok) {
+    await user.save({ validateBeforeSave: false });
+    return res.status(verification.status || 400).json({
+      message: verification.message,
+      expired: Boolean(verification.expired),
+      resendLocked: Boolean(verification.resendLocked),
+      retryAfterSeconds: verification.retryAfterSeconds,
+      penaltyMinutes: verification.penaltyMinutes,
+      nextPenaltyMinutes: verification.nextPenaltyMinutes,
+    });
   }
+
   user.password = newPassword;
+  clearOtpChallenge(user, "change_password");
+  resetPasswordSecurity(user);
   await user.save();
   res.json({ message: "Password updated successfully" });
 });
