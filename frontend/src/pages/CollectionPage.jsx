@@ -112,7 +112,6 @@ export default function CollectionPage({ kind }) {
     if (!rawItems.length) return [];
     if (activeSort) return rawItems;
     return sortItemsByProximity(rawItems, user);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawItems, userLocationKey, shuffleTick, activeSort]);
 
   const updateParam = (updates) => {

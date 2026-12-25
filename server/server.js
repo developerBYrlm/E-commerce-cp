@@ -136,6 +136,7 @@ app.use("/api/auth/forgot-password", createProdLimiter(20, "Too many password re
 app.use("/api/users/me/password", createProdLimiter(20, "Too many password update attempts. Please try again later."));
 app.use("/api/uploads", createProdLimiter(120, "Too many file uploads. Please wait a moment."));
 app.use("/api/ai-assistant", createProdLimiter(180, "Too many AI assistant requests. Please pause briefly."));
+app.use("/api/support/upload", createProdLimiter(25, "Too many support image uploads. Please wait a few minutes."));
 app.use("/api/support", createProdLimiter(180, "Too many support chat requests. Please wait a moment."));
 
 const uploadsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../uploads");

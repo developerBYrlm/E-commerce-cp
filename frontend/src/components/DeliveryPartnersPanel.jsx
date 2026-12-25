@@ -34,12 +34,8 @@ export default function DeliveryPartnersPanel({ user, shops = [], orders = [] })
     socket.on("delivery-partners:updated", () => {
       queryClient.invalidateQueries({ queryKey: ["/delivery-partners"] });
     });
-    function trackCourierPortalClick(partner) {
-    if (!partner?._id) return;
-    api.post(`/delivery-partners/${partner._id}/track`).catch(() => {});
-  }
 
-  return () => socket.disconnect();
+    return () => socket.disconnect();
   }, [queryClient]);
 
   const activeDeliveryOrders = useMemo(
@@ -81,12 +77,7 @@ export default function DeliveryPartnersPanel({ user, shops = [], orders = [] })
       const cat = p.category || "Courier";
       if (categoryFilter !== "all" && cat !== categoryFilter) return false;
       if (!q) return true;
-      function trackCourierPortalClick(partner) {
-    if (!partner?._id) return;
-    api.post(`/delivery-partners/${partner._id}/track`).catch(() => {});
-  }
-
-  return (
+      return (
         String(p.name || "").toLowerCase().includes(q) ||
         String(p.tagline || "").toLowerCase().includes(q) ||
         (p.features || []).some((f) => String(f).toLowerCase().includes(q))
@@ -265,12 +256,7 @@ export default function DeliveryPartnersPanel({ user, shops = [], orders = [] })
               ? getImageUrl(partner.logo)
               : getDomainFavicon(partner.url || partner.portalUrl);
             const targetPortal = partner.portalUrl || partner.url;
-            function trackCourierPortalClick(partner) {
-    if (!partner?._id) return;
-    api.post(`/delivery-partners/${partner._id}/track`).catch(() => {});
-  }
-
-  return (
+            return (
               <div
                 key={partner._id || partner.id}
                 className={`group flex flex-col justify-between rounded-2xl sm:rounded-3xl border bg-white p-4 sm:p-5 shadow-2xs transition hover:shadow-md ${
