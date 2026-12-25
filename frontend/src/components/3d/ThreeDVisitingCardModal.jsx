@@ -136,7 +136,7 @@ export default function ThreeDVisitingCardModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/75 p-3 sm:p-6 backdrop-blur-md"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 sm:p-8 backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -144,7 +144,7 @@ export default function ThreeDVisitingCardModal({
       data-testid="three-d-visiting-card-modal"
     >
       <div
-        className="relative w-full max-w-3xl max-h-[92vh] overflow-y-auto"
+        className="relative my-auto w-full max-w-3xl overflow-visible"
         style={{ perspective: "1500px" }}
         onClick={(e) => e.stopPropagation()}
       >

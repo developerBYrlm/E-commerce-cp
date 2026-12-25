@@ -38,7 +38,8 @@ export function resourceController(Model, { ownerField, populate = "", searchabl
   return {
     list: asyncHandler(async (req, res) => {
       await populateShops(req, (error) => { if (error) throw error; });
-      const isMineQuery = req.query.mine === "true" || req.query.mine === "1" || req.query.scope === "mine";
+      const requestedMine = req.query.mine === "true" || req.query.mine === "1" || req.query.scope === "mine";
+      const isMineQuery = Boolean(requestedMine && req.user && ["owner", "admin"].includes(req.user.role));
       const conditions = [];
       const baseScoped = scopedFilter(req);
       if (Object.keys(baseScoped).length) conditions.push(baseScoped);

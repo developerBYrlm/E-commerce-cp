@@ -67,12 +67,12 @@ export const listCampaigns = asyncHandler(async (req, res) => {
   } else if (req.user?.role === "admin" && (req.query.all === "true" || req.query.scope === "all")) {
     // Admin full listing
   } else {
-    // Public feeds only show active campaigns from active owners and active shops
+    // Public feeds show all approved active campaigns from active owners (keep banned/rejected shops out)
     const blockedOwnerIds = await getBlockedOwnerIds(User);
-    const activeShopIds = await Shop.find({ status: "active", owner: { $nin: blockedOwnerIds } }).distinct("_id");
+    const bannedShopIds = await Shop.find({ status: { $in: ["banned", "rejected"] } }).distinct("_id");
     filter.status = "active";
     if (blockedOwnerIds.length) filter.owner = { $nin: blockedOwnerIds };
-    filter.$or = [{ shop: null }, { shop: { $exists: false } }, { shop: { $in: activeShopIds } }];
+    if (bannedShopIds.length) filter.shop = { $nin: bannedShopIds };
   }
 
   const campaigns = await Campaign.find(filter)
@@ -306,6 +306,9 @@ export const recordInteraction = asyncHandler(async (req, res) => {
 
   // Normalize non-negative reaction counters and sync total likes
   let changedClamp = false;
+  if (!campaign.reactions || typeof campaign.reactions !== "object") {
+    campaign.reactions = {};
+  }
   const normalizedReactions = {};
   for (const type of REACTION_TYPES) {
     const val = Math.max(0, Number(campaign.reactions?.[type] || 0));
@@ -321,7 +324,10 @@ export const recordInteraction = asyncHandler(async (req, res) => {
     campaign.likes = clampedLikes;
     changedClamp = true;
   }
-  if (changedClamp) await campaign.save();
+  if (changedClamp) {
+    campaign.markModified("reactions");
+    await campaign.save();
+  }
 
   res.json({
     id: String(campaign._id),

@@ -9,6 +9,7 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
 import { Server } from "socket.io";
 import { connectDatabase } from "./config/db.js";
 import { protect } from "./middlewares/authMiddleware.js";
@@ -30,6 +31,7 @@ import adminRoutes from "./routes/adminRoutes.js";
 import supportRoutes from "./routes/supportRoutes.js";
 import deliveryPartnerRoutes from "./routes/deliveryPartnerRoutes.js";
 import aiAssistantRoutes from "./routes/aiAssistantRoutes.js";
+import privacyPolicyRoutes from "./routes/privacyPolicyRoutes.js";
 import { registerChatSocketHandlers } from "./sockets/chatSocket.js";
 import { bkashCallback } from "./controllers/bkashPaymentController.js";
 import { startBkashPaymentReconciliation } from "./utils/reconcileBkashPayments.js";
@@ -58,11 +60,18 @@ const allowedOrigins = [...new Set(rawOrigins.flatMap((o) => o.split(",").map((s
 
 function isAllowedOrigin(origin) {
   if (!origin) return true;
-  const normalized = origin.replace(/\/$/, "");
+  const normalized = String(origin).trim().replace(/\/$/, "");
   if (allowedOrigins.includes(normalized)) return true;
-  if (normalized.endsWith(".onrender.com")) return true;
-  if (normalized.includes("localhost") || normalized.includes("127.0.0.1")) return true;
-  return false;
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") return true;
+    if (host.endsWith(".onrender.com")) return true;
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 const io = new Server(server, {
@@ -80,7 +89,15 @@ app.set("io", io);
 app.use(helmet({
   contentSecurityPolicy: false,
   crossOriginResourcePolicy: { policy: "cross-origin" },
+  frameguard: { action: "deny" },
+  referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+  hsts: { maxAge: 15552000, includeSubDomains: true },
+  xContentTypeOptions: true,
 }));
+app.use((_req, res, next) => {
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), payment=(), usb=(), geolocation=(self)");
+  next();
+});
 app.use(cors({
   origin(origin, callback) {
     if (isAllowedOrigin(origin)) return callback(null, true);
@@ -107,9 +124,27 @@ app.use("/api/auth", rateLimit({
   legacyHeaders: false,
   message: { message: "Too many login attempts, please try again in a few minutes." },
 }));
+const createProdLimiter = (limit, message) => rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit,
+  skip: () => process.env.NODE_ENV !== "production",
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { message },
+});
+app.use("/api/auth/forgot-password", createProdLimiter(20, "Too many password reset requests. Please try again later."));
+app.use("/api/users/me/password", createProdLimiter(20, "Too many password update attempts. Please try again later."));
+app.use("/api/uploads", createProdLimiter(120, "Too many file uploads. Please wait a moment."));
+app.use("/api/ai-assistant", createProdLimiter(180, "Too many AI assistant requests. Please pause briefly."));
+app.use("/api/support", createProdLimiter(180, "Too many support chat requests. Please wait a moment."));
 
 const uploadsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../uploads");
-app.use("/uploads", express.static(uploadsDir));
+app.use("/uploads", express.static(uploadsDir, {
+  setHeaders(res) {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", "inline");
+  },
+}));
 
 app.get("/api/health", (_req, res) => res.json({ status: "ok", service: "localsphere-api" }));
 app.use("/api/auth", authRoutes);
@@ -137,6 +172,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/support", supportRoutes);
 app.use("/api/delivery-partners", deliveryPartnerRoutes);
 app.use("/api/ai-assistant", aiAssistantRoutes);
+app.use("/api/privacy-policy", privacyPolicyRoutes);
 app.use("/api", notFound);
 const frontendDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../frontend/dist");
 const clientBuild = existsSync(path.join(frontendDist, "index.html"))
@@ -151,37 +187,61 @@ app.use(errorHandler);
 
 io.use(async (socket, next) => {
   try {
-    const token = socket.handshake.auth?.token || socket.handshake.headers.cookie?.split("; ").find((part) => part.startsWith("token="))?.slice(6);
+    const authToken = socket.handshake.auth?.token;
+    const cookieToken = socket.handshake.headers.cookie
+      ?.split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith("token="))
+      ?.slice(6);
+    const token = authToken || cookieToken;
     if (token) {
-      const payload = jwt.verify(token, process.env.JWT_SECRET);
-      const user = await User.findById(payload.sub).select("_id role status");
-      if (!user || user.status !== "active") return next(new Error("Account unavailable"));
-      socket.userId = String(user._id);
-      socket.userRole = user.role;
-      return next();
+      try {
+        const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+        const user = await User.findById(payload.sub).select("_id role status");
+        if (user && user.status === "active") {
+          socket.userId = String(user._id);
+          socket.userRole = user.role;
+          return next();
+        }
+        if (authToken) return next(new Error("Account unavailable"));
+      } catch {
+        if (authToken) return next(new Error("Session is invalid or expired"));
+      }
     }
     const supportGuestToken = String(socket.handshake.auth?.supportGuestToken || "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
     if (supportGuestToken && supportGuestToken.length >= 6) {
       socket.supportGuestToken = supportGuestToken.slice(0, 80);
       return next();
     }
-    return next(new Error("Authentication required"));
+    // Allow unauthenticated guests on public broadcast channels (clips, delivery partners, privacy policy)
+    // without joining private user/admin rooms or receiving presence updates.
+    socket.isPublic = true;
+    return next();
   } catch (error) {
-    next(error);
+    return next(error);
   }
 });
 io.on("connection", (socket) => {
+  socket.join("public:updates");
   if (socket.supportGuestToken) {
     socket.join(`support_guest:${socket.supportGuestToken}`);
   }
   if (!socket.userId) return;
+  socket.join("auth:users");
   socket.join(`user:${socket.userId}`);
   if (socket.userRole === "admin") {
     socket.join("admin:support");
   }
   registerChatSocketHandlers(io, socket);
   socket.on("join:conversation", (participants) => {
-    if (!Array.isArray(participants) || participants.length !== 2 || !participants.includes(socket.userId)) return;
+    if (
+      !Array.isArray(participants)
+      || participants.length !== 2
+      || !participants.every((id) => typeof id === "string" && mongoose.isValidObjectId(id))
+      || !participants.includes(socket.userId)
+    ) {
+      return;
+    }
     socket.join([...participants].sort().join(":"));
   });
 });
@@ -200,4 +260,4 @@ connectDatabase().then(async () => {
   process.exitCode = 1;
 });
 
-export { app, server, io };
+export { app, server, io, isAllowedOrigin };

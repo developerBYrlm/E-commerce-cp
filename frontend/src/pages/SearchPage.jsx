@@ -2,6 +2,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowUpRight, BadgeCheck, Clock, MapPin, MessageSquare, Search, Star, Store, User, X, SlidersHorizontal } from "lucide-react";
 import SearchBar from "../components/SearchBar";
 import ShopCard from "../components/ShopCard";
+import { RiseCard } from "../components/SectionMotion";
 import MapView from "../components/MapView";
 import { useCollection } from "../hooks/useApi";
 import { CardSkeleton } from "../components/Loader";
@@ -472,8 +473,10 @@ export default function SearchPage() {
             <section className="mt-8">
               <h2 className="mb-4 text-xl font-bold text-forest">Local shops</h2>
               <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                {results.shops.map((shop) => (
-                  <ShopCard key={shop._id} shop={shop} />
+                {results.shops.map((shop, idx) => (
+                  <RiseCard key={shop._id} index={idx}>
+                    <ShopCard shop={shop} />
+                  </RiseCard>
                 ))}
               </div>
             </section>
@@ -483,8 +486,10 @@ export default function SearchPage() {
             <section className="mt-9">
               <h2 className="mb-4 text-xl font-bold text-forest">Products</h2>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {results.products.map((product) => (
-                  <ResultCard key={product._id} item={product} kind="products" />
+                {results.products.map((product, idx) => (
+                  <RiseCard key={product._id} index={idx}>
+                    <ResultCard item={product} kind="products" />
+                  </RiseCard>
                 ))}
               </div>
             </section>
@@ -494,8 +499,10 @@ export default function SearchPage() {
             <section className="mt-9">
               <h2 className="mb-4 text-xl font-bold text-forest">Services</h2>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {results.services.map((service) => (
-                  <ResultCard key={service._id} item={service} kind="services" />
+                {results.services.map((service, idx) => (
+                  <RiseCard key={service._id} index={idx}>
+                    <ResultCard item={service} kind="services" />
+                  </RiseCard>
                 ))}
               </div>
             </section>
@@ -545,7 +552,7 @@ function ResultCard({ item, kind }) {
   return (
     <Link
       to={`/${kind}/${item._id}`}
-      className="flex flex-col overflow-hidden rounded-3xl bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
+      className="flex h-full flex-col overflow-hidden rounded-3xl bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
     >
       <ProductImageSlider
         images={item.images}

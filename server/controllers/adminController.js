@@ -833,8 +833,8 @@ export const setUserPasswordByAdmin = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { newPassword, otp } = req.body;
   if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid user ID" });
-  if (typeof newPassword !== "string" || newPassword.length < 6 || newPassword.length > 128) {
-    return res.status(400).json({ message: "New password must be between 6 and 128 characters" });
+  if (typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 128) {
+    return res.status(400).json({ message: "New password must be between 8 and 128 characters" });
   }
 
   const target = await User.findById(id).select("+password +otpSecurity +passwordSecurity");
@@ -1106,6 +1106,10 @@ export const moderateResource = asyncHandler(async (req, res) => {
   if (kind === "shop" && verified !== undefined) doc.verified = Boolean(verified);
 
   await doc.save();
+  if (kind === "campaign") {
+    const io = req.app.get("io");
+    io?.emit("clips:updated", { id: String(doc._id), status: doc.status });
+  }
   res.json({ message: `${kind} updated`, item: withBanRemainingDays(doc) });
 });
 
@@ -1125,8 +1129,8 @@ export const createAdmin = asyncHandler(async (req, res) => {
   const { name, email, password, phone = "" } = req.body;
   if (!name || String(name).trim().length < 2) return res.status(400).json({ message: "Admin name is required" });
   if (!email || !/^\S+@\S+\.\S+$/.test(String(email))) return res.status(400).json({ message: "Valid admin email is required" });
-  if (typeof password !== "string" || password.length < 6 || password.length > 128) {
-    return res.status(400).json({ message: "Password must be between 6 and 128 characters" });
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+    return res.status(400).json({ message: "Password must be between 8 and 128 characters" });
   }
 
   const normalizedEmail = String(email).toLowerCase().trim();
@@ -1167,8 +1171,8 @@ export const updateAdmin = asyncHandler(async (req, res) => {
   }
 
   if (password !== undefined && String(password).trim()) {
-    if (String(password).length < 6 || String(password).length > 128) {
-      return res.status(400).json({ message: "Password must be between 6 and 128 characters" });
+    if (String(password).length < 8 || String(password).length > 128) {
+      return res.status(400).json({ message: "Password must be between 8 and 128 characters" });
     }
     const purpose =
       String(admin._id) === String(req.user._id)

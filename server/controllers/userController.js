@@ -188,7 +188,7 @@ export const sendChangePasswordOtp = asyncHandler(async (req, res) => {
 
 export const updatePassword = asyncHandler(async (req, res) => {
   const { newPassword, otp } = req.body;
-  const minLen = req.user?.role === "admin" ? 6 : 10;
+  const minLen = 8;
   if (typeof newPassword !== "string" || newPassword.length < minLen || newPassword.length > 128) {
     return res.status(400).json({ message: `New password must be between ${minLen} and 128 characters` });
   }

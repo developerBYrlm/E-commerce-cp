@@ -13,6 +13,11 @@ export function Loader({ label = "Loading LocalSphere" }) {
   );
 }
 
-export function CardSkeleton() {
-  return <div className="skeleton h-64 w-full rounded-3xl" aria-label="Loading content" />;
+export function CardSkeleton({ compact = false }) {
+  return (
+    <div
+      className={`skeleton w-full ${compact ? "h-[224px] rounded-[18px]" : "h-64 rounded-3xl"}`}
+      aria-label="Loading content"
+    />
+  );
 }

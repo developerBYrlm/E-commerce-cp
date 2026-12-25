@@ -126,6 +126,10 @@ export const updateDeliveryPartner = asyncHandler(async (req, res) => {
   if (req.body.tagline !== undefined) partner.tagline = String(req.body.tagline || "").trim().slice(0, 300);
   if (req.body.category !== undefined) partner.category = String(req.body.category || "").trim().slice(0, 80) || "Nationwide COD";
   if (req.body.hotline !== undefined) partner.hotline = String(req.body.hotline || "").trim().slice(0, 60);
+  if (req.body.shortCode !== undefined) {
+    const cleanCode = String(req.body.shortCode || "").trim().slice(0, 6).toUpperCase();
+    partner.shortCode = cleanCode || buildShortCode(partner.name);
+  }
   if (req.body.features !== undefined) partner.features = parseFeatures(req.body.features);
   if (req.body.isActive !== undefined) partner.isActive = Boolean(req.body.isActive);
 

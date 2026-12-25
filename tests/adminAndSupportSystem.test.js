@@ -177,7 +177,19 @@ test("dedicated Inspect page, organized list cards, Admin search, Orders/Booking
     path.join(rootDir, "server/controllers/userController.js"),
     "utf8"
   );
-  assert.ok(userCtrlSrc.includes('req.user?.role === "admin" ? 6 : 10'));
+  assert.ok(userCtrlSrc.includes("const minLen = 8;"));
+  assert.equal(dashboardSrc.includes("No current password needed."), false);
+
+  const hostingNoticeSrc = fs.readFileSync(
+    path.join(rootDir, "frontend/src/components/HostingNoticeModal.jsx"),
+    "utf8"
+  );
+  assert.equal(hostingNoticeSrc.includes("Project Under Processing"), false);
+  assert.equal(hostingNoticeSrc.includes("97% Complete"), false);
+  assert.equal(hostingNoticeSrc.includes("3% left"), false);
+  assert.ok(hostingNoticeSrc.includes("Images"));
+  assert.ok(hostingNoticeSrc.includes("Videos"));
+  assert.ok(hostingNoticeSrc.includes("Clips"));
 
   assert.ok(dashboardSrc.includes('["inbox", "Inbox"'));
   const chatCtrlSrc = fs.readFileSync(
@@ -261,7 +273,16 @@ test("dashboard sidebar remains fixed while scrolling for all roles and Admin ma
   );
   assert.ok(adminDeliverySrc.includes("Add Delivery Website"));
   assert.ok(adminDeliverySrc.includes("handleDeletePartner"));
+  assert.ok(adminDeliverySrc.includes("startEditPartner"));
+  assert.ok(adminDeliverySrc.includes("handleSaveEditPartner"));
+  assert.ok(adminDeliverySrc.includes("Update Website"));
   assert.ok(adminDeliverySrc.includes("/delivery-partners/restore-defaults"));
+
+  const deliveryCtrlSrc = fs.readFileSync(
+    path.join(rootDir, "server/controllers/deliveryPartnerController.js"),
+    "utf8"
+  );
+  assert.ok(deliveryCtrlSrc.includes("req.body.shortCode !== undefined"));
 
   const deliveryRoutesSrc = fs.readFileSync(
     path.join(rootDir, "server/routes/deliveryPartnerRoutes.js"),

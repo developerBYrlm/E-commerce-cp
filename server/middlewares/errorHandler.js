@@ -3,6 +3,7 @@ export function notFound(req, res) {
 }
 
 export function errorHandler(error, req, res, _next) {
+  const status = error.status || (error.name === "ValidationError" || error.name === "CastError" || error.name === "MulterError" ? 400 : error.code === 11000 ? 409 : 500);
   let message = error.message;
   if (error.name === "MulterError") {
     if (error.code === "LIMIT_FILE_SIZE") {
@@ -17,11 +18,10 @@ export function errorHandler(error, req, res, _next) {
     message = isEmailDup
       ? "Email already exists. Please use a different email address."
       : "A record with this value already exists";
-  } else if (error.status >= 500 && process.env.NODE_ENV === "production") {
+  } else if (status >= 500 && process.env.NODE_ENV === "production") {
     message = "An unexpected server error occurred";
   }
 
-  const status = error.status || (error.name === "ValidationError" || error.name === "CastError" || error.name === "MulterError" ? 400 : error.code === 11000 ? 409 : 500);
   if (status >= 500) console.error(error);
   res.status(status).json({
     message,

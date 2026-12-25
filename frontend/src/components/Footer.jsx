@@ -5,6 +5,8 @@ import BrandLogo from "./BrandLogo";
 import toast from "react-hot-toast";
 import { useSupportChat } from "./support/SupportChatContext";
 
+const APP_VERSION = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.4.35";
+
 export default function Footer() {
   const { user, logout } = useAuth();
   const { openSupport } = useSupportChat();
@@ -38,6 +40,7 @@ export default function Footer() {
             <Link to="/products">Products</Link>
             <Link to="/services">Services</Link>
             <Link to="/feed">Community feed</Link>
+            <Link to="/privacy-policy" className="hover:text-lime transition">Privacy Policy</Link>
           </div>
         </div>
         <div>
@@ -124,7 +127,7 @@ export default function Footer() {
 
       <div className="border-t border-white/10">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-2 px-5 py-5 text-xs text-white/50 sm:flex-row lg:px-8">
-          <span>© {new Date().getFullYear()} LocalSphere. Made for the neighborhood.</span>
+          <span>© {new Date().getFullYear()} LocalSphere. Made for the neighborhood. · v{APP_VERSION}</span>
           <span>Discover nearby. Support local.</span>
         </div>
       </div>

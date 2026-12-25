@@ -2,7 +2,6 @@ import Campaign from "../models/Campaign.js";
 import Shop from "../models/Shop.js";
 import User from "../models/User.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
-import { getBlockedOwnerIds } from "../utils/accountHelpers.js";
 import {
   DEFAULT_CLIPS_TOPICS,
   REACTION_TYPES,
@@ -99,13 +98,10 @@ export const getRankedClipsFeed = asyncHandler(async (req, res) => {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const blockedOwnerIds = await getBlockedOwnerIds(User);
-  const activeShopIds = await Shop.find({ status: "active", owner: { $nin: blockedOwnerIds } }).distinct("_id");
+  // Show ALL Admin-approved active clips to every role and guest visitors immediately
   const candidates = await Campaign.find({
     status: "active",
     videoUrl: { $exists: true, $ne: "" },
-    ...(blockedOwnerIds.length ? { owner: { $nin: blockedOwnerIds } } : {}),
-    $or: [{ shop: null }, { shop: { $exists: false } }, { shop: { $in: activeShopIds } }],
   })
     .populate("shop", "name logo verified slug area district")
     .populate("owner", "name avatar isVerified")
@@ -155,6 +151,7 @@ export const getRankedClipsFeed = asyncHandler(async (req, res) => {
   const pageItems = orderedItems.slice(offset, offset + limit);
   const nextCursor = offset + pageItems.length < orderedItems.length ? offset + pageItems.length : null;
 
+  res.set("Cache-Control", "no-store");
   res.json({
     clips: pageItems.map((item) => serializeClip(item.clip, item)),
     nextCursor,
@@ -344,13 +341,9 @@ export const updateClipPreferences = asyncHandler(async (req, res) => {
 export const getClipsByAudio = asyncHandler(async (req, res) => {
   const { audioId } = req.params;
   const normalizedTarget = normalizeAudioId("", audioId, "");
-  const blockedOwnerIds = await getBlockedOwnerIds(User);
-  const activeShopIds = await Shop.find({ status: "active", owner: { $nin: blockedOwnerIds } }).distinct("_id");
   const allClips = await Campaign.find({
     status: "active",
     videoUrl: { $exists: true, $ne: "" },
-    ...(blockedOwnerIds.length ? { owner: { $nin: blockedOwnerIds } } : {}),
-    $or: [{ shop: null }, { shop: { $exists: false } }, { shop: { $in: activeShopIds } }],
   })
     .populate("shop", "name logo verified slug area")
     .populate("owner", "name avatar isVerified")

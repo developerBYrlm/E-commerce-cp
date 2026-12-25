@@ -7,7 +7,7 @@ export const protect = asyncHandler(async (req, res, next) => {
   if (!token) return res.status(401).json({ message: "Authentication required" });
   let payload;
   try {
-    payload = jwt.verify(token, process.env.JWT_SECRET);
+    payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
   } catch {
     return res.status(401).json({ message: "Session is invalid or expired" });
   }
@@ -21,7 +21,7 @@ export async function optionalAuth(req, _res, next) {
   const token = req.cookies.token || req.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return next();
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
     const user = await User.findById(payload.sub).select("-password -verificationToken -resetPasswordToken");
     req.user = user && user.status === "active" ? user : null;
   } catch {

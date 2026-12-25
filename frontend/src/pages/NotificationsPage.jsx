@@ -22,11 +22,12 @@ export default function NotificationsPage() {
   });
 
   useEffect(() => {
+    if (!user) return undefined;
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, { withCredentials: true });
     socket.on("notification:new", () => queryClient.invalidateQueries({ queryKey: ["/notifications"] }));
     socket.on("connect_error", () => {});
     return () => socket.disconnect();
-  }, [queryClient, user?._id, user?.id]);
+  }, [user, queryClient, user?._id, user?.id]);
 
   async function markRead(item) {
     if (item.readAt) return;

@@ -278,8 +278,8 @@ export default function AdminInspectPage() {
 
   async function handleUpdatePassword(e) {
     e.preventDefault();
-    if (newPassword.length < 6) {
-      toast.error("Password must be at least 6 characters");
+    if (newPassword.length < 8) {
+      toast.error("Password must be at least 8 characters");
       return;
     }
     setSaving(true);
@@ -1050,7 +1050,7 @@ export default function AdminInspectPage() {
                   type={showNewPassword ? "text" : "password"}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Enter new password (min 6 characters)..."
+                  placeholder="Enter new password (min 8 characters)..."
                   className="input input-sm input-bordered w-full rounded-xl bg-slate-50 pr-10"
                 />
                 <button
@@ -1065,7 +1065,7 @@ export default function AdminInspectPage() {
             </div>
             <button
               type="submit"
-              disabled={saving || newPassword.length < 6}
+              disabled={saving || newPassword.length < 8}
               className="btn btn-sm rounded-xl bg-forest text-white border-0"
             >
               Update Password

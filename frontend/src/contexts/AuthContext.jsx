@@ -39,6 +39,7 @@ export function AuthProvider({ children }) {
   }, []);
   const logout = useCallback(async () => {
     await api.post("/auth/logout");
+    localStorage.removeItem("ls_current_user_id");
     setUser(null);
     queryClient.clear();
   }, [queryClient]);

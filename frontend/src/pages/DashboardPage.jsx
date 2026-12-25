@@ -15,6 +15,7 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  FileText,
   Flag,
   Headphones,
   Heart,
@@ -71,6 +72,7 @@ import AdminModerationSection from "../components/admin/AdminModerationSection";
 import AdminTeamSection from "../components/admin/AdminTeamSection";
 import AdminSupportInbox from "../components/admin/AdminSupportInbox";
 import AdminDeliveryPartnersSection from "../components/admin/AdminDeliveryPartnersSection";
+import AdminPrivacyPolicySection from "../components/admin/AdminPrivacyPolicySection";
 import DeliveryPartnersPanel from "../components/DeliveryPartnersPanel";
 import DashboardAnalyticsSection from "../components/DashboardAnalyticsSection";
 import { useSupportChat } from "../components/support/SupportChatContext";
@@ -354,6 +356,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
         ["bookings", "Bookings", CalendarDays],
         ["delivery-partners", "Delivery Sites", Truck],
         ["categories", "Categories", Layers],
+        ["privacy", "Privacy Policy", FileText],
         ["reports", "Reports", Flag],
         ["profile", "Settings", Settings2],
       ]
@@ -759,6 +762,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
         {tab === "approvals" && admin && <AdminModerationSection />}
         {tab === "support-inbox" && admin && <AdminSupportInbox />}
         {tab === "admins" && admin && <AdminTeamSection />}
+        {tab === "privacy" && admin && <AdminPrivacyPolicySection />}
         {tab === "shops" && admin && <AdminUsersSection mode="owners" />}
         {tab === "users" && admin && <AdminUsersSection mode="customers" />}
         {tab === "categories" && admin && <CategoryManagement />}
@@ -3839,13 +3843,13 @@ function PasswordSettings({ user }) {
     }
   }
 
-  const minChars = user?.role === "admin" ? 6 : 10;
+  const minChars = 8;
   return (
     <form onSubmit={save} className="grid gap-3 rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm sm:grid-cols-2 dark:bg-slate-900">
       <div className="sm:col-span-2">
         <h2 className="font-bold text-forest dark:text-white">Change password</h2>
         <p className="text-xs text-slate-500">
-          Email OTP verification is required ({user?.email}). No current password needed. Each OTP is valid for 1 minute; 2 wrong OTPs lock resend for 2m → 4m → 8m → 16m.
+          Email OTP verification is required ({user?.email}).
         </p>
       </div>
 

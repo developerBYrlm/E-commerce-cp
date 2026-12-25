@@ -18,6 +18,7 @@ const PaymentResultPage = lazy(() => import("./pages/PaymentResultPage"));
 const FindMePage = lazy(() => import("./pages/FindMePage"));
 const ClipsPage = lazy(() => import("./pages/ClipsPage"));
 const City3DPage = lazy(() => import("./pages/City3DPage"));
+const PrivacyPolicyPage = lazy(() => import("./pages/PrivacyPolicyPage"));
 import { Loader } from "./components/Loader";
 import { useAuth } from "./contexts/AuthContext";
 import api from "./api/client";
@@ -130,6 +131,7 @@ export default function App() {
     <Route path="services/:id" element={<DetailPage kind="services" />} />
     <Route path="feed" element={<FeedPage />} />
     <Route path="feed/:id" element={<FeedPage />} />
+    <Route path="privacy-policy" element={<PrivacyPolicyPage />} />
     <Route path="find-me" element={<SessionGate roles={["customer"]}><FindMePage /></SessionGate>} />
     <Route path="dashboard" element={<RoleDashboard />} />
     <Route path="orders" element={<RoleDashboard tab="orders" />} />

@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowUpRight,
@@ -19,6 +20,7 @@ import toast from "react-hot-toast";
 import { useAuth } from "../contexts/AuthContext";
 import { useCollection } from "../hooks/useApi";
 import ShopCard from "../components/ShopCard";
+import { RiseCard, RiseSection } from "../components/SectionMotion";
 import ThreeDVisitingCardModal from "../components/3d/ThreeDVisitingCardModal";
 import MapView from "../components/MapView";
 import SearchBar from "../components/SearchBar";
@@ -43,9 +45,12 @@ export default function CollectionPage({ kind }) {
   const [params, setParams] = useSearchParams();
   const [showFilters, setShowFilters] = useState(false);
   const [shuffleTick, setShuffleTick] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [motionState, setMotionState] = useState({ kind, dir: "up" });
   const [selected3DItem, setSelected3DItem] = useState(null);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const current = config[kind] || config.shops;
+  const gridDirection = motionState.kind === kind ? motionState.dir : "up";
 
   const viewMode = ["map", "split"].includes(params.get("view")) ? params.get("view") : "grid";
   const showMap = viewMode === "map" || viewMode === "split";
@@ -70,30 +75,45 @@ export default function CollectionPage({ kind }) {
   });
   const categories = categoriesQuery.data?.items || [];
 
-  const query = useCollection(current.path, {
-    q: q || undefined,
-    shop: activeShop || undefined,
-    category: activeCategory || undefined,
-    shopType: kind === "shops" && activeShopType ? activeShopType : undefined,
-    district: activeDistrict || undefined,
-    subDistrict: activeSubDistrict || undefined,
-    verified: activeVerified ? "true" : undefined,
-    onSale: kind === "products" && activeOnSale ? "true" : undefined,
-    minRating: activeMinRating || undefined,
-    minPrice: kind !== "shops" && activeMinPrice !== "" ? activeMinPrice : undefined,
-    maxPrice: kind !== "shops" && activeMaxPrice !== "" ? activeMaxPrice : undefined,
-    sort: activeSort || undefined,
-    limit: 100,
-  });
+  const query = useCollection(
+    current.path,
+    {
+      q: q || undefined,
+      shop: activeShop || undefined,
+      category: activeCategory || undefined,
+      shopType: kind === "shops" && activeShopType ? activeShopType : undefined,
+      district: activeDistrict || undefined,
+      subDistrict: activeSubDistrict || undefined,
+      verified: activeVerified ? "true" : undefined,
+      onSale: kind === "products" && activeOnSale ? "true" : undefined,
+      minRating: activeMinRating || undefined,
+      minPrice: kind !== "shops" && activeMinPrice !== "" ? activeMinPrice : undefined,
+      maxPrice: kind !== "shops" && activeMaxPrice !== "" ? activeMaxPrice : undefined,
+      sort: activeSort || undefined,
+      limit: 100,
+    },
+    {
+      enabled: !authLoading,
+      refetchOnWindowFocus: false,
+      staleTime: 5 * 60 * 1000,
+    }
+  );
 
   const rawItems = query.data?.items || [];
+  const userLocationKey = [
+    user?.id || user?._id || "guest",
+    user?.district || "",
+    user?.subDistrict || "",
+    user?.area || "",
+  ].join("|");
 
-  // Keep backend explicit sort order when selected; otherwise apply proximity / guest discovery shuffle
+  // Keep backend explicit sort order when selected; otherwise rank once per dataset/user key/explicit refresh
   const displayItems = useMemo(() => {
     if (!rawItems.length) return [];
     if (activeSort) return rawItems;
     return sortItemsByProximity(rawItems, user);
-  }, [rawItems, user, shuffleTick, activeSort]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawItems, userLocationKey, shuffleTick, activeSort]);
 
   const updateParam = (updates) => {
     const next = new URLSearchParams(params);
@@ -131,34 +151,53 @@ export default function CollectionPage({ kind }) {
 
   const setSearch = (value) => updateParam({ q: value });
 
-  const handleShuffle = () => {
-    if (activeSort) updateParam({ sort: "" });
-    setShuffleTick((t) => t + 1);
-    query.refetch();
+  const handleViewChange = (nextMode) => {
+    if (nextMode === viewMode) return;
+    setMotionState({ kind, dir: "down" });
+    updateParam({ view: nextMode === "grid" ? "" : nextMode });
   };
 
+  const handleShuffle = async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      if (activeSort) {
+        updateParam({ sort: "" });
+      }
+      await query.refetch();
+      setMotionState({ kind, dir: "down" });
+      setShuffleTick((t) => t + 1);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const isInitialLoading = authLoading || query.isLoading;
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-5 sm:py-14 lg:px-8">
-      <div className="rounded-[24px] sm:rounded-[30px] bg-[#eaf0e4] dark:bg-[#12231b] px-4 py-6 sm:px-10 sm:py-12">
-        <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[.2em] text-emerald-700">Out there, nearby</p>
-        <h1 className="mt-2 sm:mt-3 max-w-3xl text-2xl sm:text-5xl font-black tracking-tight text-forest">{current.title}</h1>
-        <p className="mt-2 sm:mt-3 text-sm sm:text-base text-slate-600">{current.desc}</p>
-        <div className="mt-5 sm:mt-7 max-w-2xl">
-          <SearchBar
-            large
-            initialQuery={q}
-            onSearch={(val) => setSearch(val)}
-            placeholder="Search shops, services, products…"
-            currentKind={kind}
-          />
+    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-5 sm:py-8 lg:px-8">
+      <RiseSection key={`hero-${kind}`} immediate distance={24}>
+        <div className="rounded-[22px] sm:rounded-[28px] bg-[#eaf0e4] dark:bg-[#12231b] px-4 py-5 sm:px-8 sm:py-8">
+          <p className="text-[10.5px] sm:text-xs font-bold uppercase tracking-[.2em] text-emerald-700">Out there, nearby</p>
+          <h1 className="mt-1.5 sm:mt-2 max-w-3xl text-2xl sm:text-4xl font-black tracking-tight text-forest">{current.title}</h1>
+          <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm text-slate-600">{current.desc}</p>
+          <div className="mt-4 sm:mt-5 max-w-2xl">
+            <SearchBar
+              large
+              initialQuery={q}
+              onSearch={(val) => setSearch(val)}
+              placeholder="Search shops, services, products…"
+              currentKind={kind}
+            />
+          </div>
         </div>
-      </div>
+      </RiseSection>
 
       {/* Controls & Action Bar */}
-      <div className="mb-4 sm:mb-5 mt-5 sm:mt-8 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+      <div className="mb-3 sm:mb-4 mt-4 sm:mt-5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <div>
           <p className="font-bold text-forest">
-            {query.isLoading ? "Finding the good stuff…" : `${query.data?.pagination?.total ?? displayItems.length} ${kind} found`}
+            {isInitialLoading ? "Finding the good stuff…" : `${query.data?.pagination?.total ?? displayItems.length} ${kind} found`}
           </p>
           <p className="mt-1 text-xs text-slate-500 flex items-center gap-1.5 flex-wrap">
             {activeDistrict ? (
@@ -177,11 +216,12 @@ export default function CollectionPage({ kind }) {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={isRefreshing}
             onClick={handleShuffle}
             title="Shuffle & refresh listing order"
-            className="btn btn-sm rounded-full border-slate-200 bg-white text-forest shadow-xs hover:bg-forest hover:text-white transition"
+            className="btn btn-sm rounded-full border-slate-200 bg-white text-forest shadow-xs hover:bg-forest hover:text-white transition disabled:opacity-70"
           >
-            <Shuffle size={14} /> Refresh
+            <Shuffle size={14} className={isRefreshing ? "animate-spin" : ""} /> {isRefreshing ? "Refreshing…" : "Refresh"}
           </button>
           <div className="join rounded-full border border-slate-200 bg-white p-0.5 shadow-2xs">
             {[
@@ -192,8 +232,8 @@ export default function CollectionPage({ kind }) {
               <button
                 key={mode.id}
                 type="button"
-                onClick={() => updateParam({ view: mode.id === "grid" ? "" : mode.id })}
-                className={`btn btn-xs sm:btn-sm join-item rounded-full border-0 px-3 text-xs font-bold transition ${
+                onClick={() => handleViewChange(mode.id)}
+                className={`btn btn-xs sm:btn-sm join-item rounded-full border-0 px-3 text-xs font-bold transition duration-200 ${
                   viewMode === mode.id
                     ? "bg-forest text-white shadow-2xs"
                     : "bg-transparent text-forest hover:bg-slate-100"
@@ -220,8 +260,16 @@ export default function CollectionPage({ kind }) {
       </div>
 
       {/* Expandable Multi-Criteria Filter Panel */}
+      <AnimatePresence initial={false}>
       {(showFilters || activeFilterCount > 0) && (
-        <div className="mb-6 sm:mb-7 rounded-2xl sm:rounded-3xl border border-forest/15 bg-white p-3.5 sm:p-5 shadow-md space-y-4">
+        <motion.div
+          key="filters-panel"
+          initial={{ opacity: 0, y: -16 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -12 }}
+          transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+          className="mb-6 sm:mb-7 rounded-2xl sm:rounded-3xl border border-forest/15 bg-white p-3.5 sm:p-5 shadow-md space-y-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-forest">
               <Filter size={14} className="text-emerald-700" />
@@ -421,11 +469,20 @@ export default function CollectionPage({ kind }) {
               </button>
             )}
           </div>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
+      <AnimatePresence mode="wait" initial={false}>
       {showMap && (
-        <div className="mb-7">
+        <motion.div
+          key={`map-view-${viewMode}`}
+          initial={{ opacity: 0, y: -28, scale: 0.99 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -18, scale: 0.99 }}
+          transition={{ duration: 0.54, ease: [0.16, 1, 0.3, 1] }}
+          className="mb-6 overflow-hidden rounded-3xl"
+        >
           <MapView
             items={displayItems}
             defaultKind={kind}
@@ -435,39 +492,82 @@ export default function CollectionPage({ kind }) {
                 ? `Pinned ${kind} in ${[activeSubDistrict, activeDistrict].filter(Boolean).join(", ")}`
                 : `Showing live map pins for all matching ${kind}`
             }
-            heightClass={viewMode === "map" ? "h-[540px]" : "h-[400px]"}
+            heightClass={viewMode === "map" ? "h-[540px]" : "h-[380px]"}
             emptyMessage={`No ${kind} with location data match the current filters.`}
           />
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
+      <AnimatePresence mode="wait" initial={false}>
       {viewMode !== "map" && (query.isError ? (
-        <div className="rounded-2xl bg-red-50 p-6 text-sm text-red-700">{query.error.message}</div>
-      ) : query.isLoading ? (
-        <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-            <CardSkeleton key={n} />
+        <motion.div
+          key="collection-error"
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          className="rounded-2xl bg-red-50 p-6 text-sm text-red-700"
+        >
+          {query.error.message}
+        </motion.div>
+      ) : isInitialLoading ? (
+        <motion.div
+          key="collection-loading"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22 }}
+          className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-3"
+        >
+          {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => (
+            <CardSkeleton key={n} compact />
           ))}
-        </div>
+        </motion.div>
       ) : displayItems.length ? (
-        <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-          {displayItems.map((item) => {
-            const isNearby = Boolean(user && calculateLocationScore(item, user) >= 500);
-            return kind === "shops" ? (
-              <ShopCard key={item._id} shop={item} isNearby={isNearby} />
-            ) : (
-              <ItemCard
-                key={item._id}
-                item={item}
-                kind={kind}
-                isNearby={isNearby}
-                onOpen3D={() => setSelected3DItem(item)}
-              />
-            );
-          })}
-        </div>
+        <motion.div
+          key={`view-shell-${viewMode}`}
+          initial={{ opacity: 0, y: gridDirection === "down" ? -20 : 12 }}
+          animate={{ opacity: isRefreshing ? 0.65 : 1, y: 0 }}
+          exit={{ opacity: 0, y: 12 }}
+          transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div
+            key={`${kind}-${viewMode}-${shuffleTick}`}
+            className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-3"
+          >
+            {displayItems.map((item, idx) => {
+              const isNearby = Boolean(user && calculateLocationScore(item, user) >= 500);
+              return (
+                <RiseCard
+                  key={`${kind}-${item._id}`}
+                  index={idx}
+                  immediateCount={15}
+                  direction={gridDirection}
+                >
+                  {kind === "shops" ? (
+                    <ShopCard shop={item} isNearby={isNearby} compact />
+                  ) : (
+                    <ItemCard
+                      item={item}
+                      kind={kind}
+                      isNearby={isNearby}
+                      onOpen3D={() => setSelected3DItem(item)}
+                    />
+                  )}
+                </RiseCard>
+              );
+            })}
+          </div>
+        </motion.div>
       ) : (
-        <div className="rounded-3xl border border-dashed border-forest/20 bg-white p-12 text-center">
+        <motion.div
+          key="collection-empty"
+          initial={{ opacity: 0, y: -16 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+          className="rounded-3xl border border-dashed border-forest/20 bg-white p-12 text-center"
+        >
           <Sparkles className="mx-auto text-emerald-700" />
           <h2 className="mt-4 font-bold text-forest">No matching {kind} found</h2>
           <p className="mt-2 text-sm text-slate-500">{current.empty}</p>
@@ -488,8 +588,9 @@ export default function CollectionPage({ kind }) {
               Help it grow
             </Link>
           </div>
-        </div>
+        </motion.div>
       ))}
+      </AnimatePresence>
 
       <ThreeDVisitingCardModal
         item={selected3DItem}
@@ -532,123 +633,121 @@ function ItemCard({ item, kind, isNearby = false, onOpen3D }) {
   return (
     <Link
       to={`/${route}/${item._id}`}
-      className="group flex flex-col overflow-hidden rounded-[24px] border border-forest/5 bg-white shadow-[0_8px_30px_rgba(22,42,32,.04)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_rgba(22,42,32,.12)]"
+      className="group flex h-full flex-col overflow-hidden rounded-[18px] border border-forest/5 bg-white shadow-[0_8px_30px_rgba(22,42,32,.04)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_rgba(22,42,32,.12)]"
     >
       <ProductImageSlider
         images={item.images}
         alt={item.name}
-        className="h-52 w-full shrink-0"
+        className="h-[126px] w-full shrink-0"
         rounded="rounded-none"
         imageClassName="object-cover transition duration-500 group-hover:scale-105"
         fallbackIcon={Sparkles}
       />
-      <div className="flex flex-1 flex-col p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-2">
-          <p className="min-w-0 truncate text-xs font-semibold uppercase tracking-wide text-emerald-700 flex items-center gap-1.5">
+      <div className="flex flex-1 flex-col p-2.5">
+        <div className="flex items-center justify-between gap-1.5">
+          <p className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-wide text-emerald-700 flex items-center gap-1 leading-tight">
             <span className="truncate">{item.shop?.name || (kind === "products" ? "Local shop" : "Local expert")}</span>
-            {isVerified(item.shop || item) && <VerifiedBadge size={13} title="Verified Shop" />}
+            {isVerified(item.shop || item) && <VerifiedBadge size={11} title="Verified Shop" />}
           </p>
-          <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-forest">
-            <Star size={13} className="fill-amber-400 text-amber-400" />
+          <span className="flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[10.5px] font-semibold text-forest leading-tight">
+            <Star size={11} className="fill-amber-400 text-amber-400" />
             {Number(item.rating || 0).toFixed(1)}
           </span>
         </div>
 
-        <h2 className="mt-2 truncate text-lg font-bold text-forest flex items-center gap-1.5">
+        <h2 className="mt-0.5 flex items-center gap-1 truncate text-[13px] font-bold leading-tight text-forest">
           <span className="truncate">{item.name}</span>
-          {isVerified(item) && <VerifiedBadge size={16} title="Verified Listing" />}
+          {isVerified(item) && <VerifiedBadge size={13} title="Verified Listing" />}
         </h2>
 
         {user?.role === "admin" && (kind === "products" || kind === "services") && ownerName && (
-          <p className="mt-1.5 inline-flex max-w-full items-center gap-1 self-start rounded-full border border-emerald-200 bg-emerald-50/90 px-2.5 py-0.5 text-[11px] font-bold text-forest">
-            <User size={11} className="shrink-0 text-emerald-700" />
+          <p className="mt-1 inline-flex max-w-full items-center gap-1 self-start rounded-full border border-emerald-200 bg-emerald-50/90 px-1.5 py-0 text-[9.5px] font-bold text-forest">
+            <User size={9} className="shrink-0 text-emerald-700" />
             <span className="truncate">Owner: {ownerName}</span>
           </p>
         )}
 
         {(isNearby || item.shop?.area || item.shop?.subDistrict || (kind === "products" && item.soldCount > 0) || (kind === "services" && item.bookingCount > 0)) && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <div className="mt-1 flex flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {isNearby && (
-              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
-                📍 In your area
+              <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-100 px-1.5 py-0 text-[9px] font-bold text-emerald-800">
+                📍 Nearby
               </span>
             )}
             {(item.shop?.area || item.shop?.subDistrict) && (
-              <span className="inline-flex max-w-full items-center gap-1 truncate text-[11px] font-medium text-slate-500">
-                <MapPin size={11} className="shrink-0 text-emerald-700" />
+              <span className="inline-flex min-w-0 items-center gap-0.5 truncate text-[10px] font-medium text-slate-500">
+                <MapPin size={10} className="shrink-0 text-emerald-700" />
                 <span className="truncate">{[item.shop?.area, item.shop?.subDistrict].filter(Boolean).join(", ")}</span>
               </span>
             )}
             {kind === "products" && item.soldCount > 0 && (
-              <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
+              <span className="shrink-0 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0 text-[9px] font-bold text-amber-900">
                 🔥 {item.soldCount} sold
               </span>
             )}
             {kind === "services" && item.bookingCount > 0 && (
-              <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-900 border border-amber-200">
+              <span className="shrink-0 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0 text-[9px] font-bold text-amber-900">
                 ⭐ {item.bookingCount} booked
               </span>
             )}
           </div>
         )}
 
-        {item.description?.trim() && (
-          <p className="mt-2 line-clamp-2 text-sm text-slate-500">{item.description}</p>
-        )}
+        <div className="mt-auto pt-2">
+          <div className="flex items-center justify-between gap-1.5 border-t border-slate-100 pt-2">
+            <span
+              className="min-w-0 truncate text-[12.5px] font-extrabold text-forest"
+              title={item.isNegotiable ? "Negotiable (আলোচনা সাপেক্ষ)" : undefined}
+            >
+              {item.isNegotiable ? (
+                <span className="font-extrabold text-emerald-700">Negotiable</span>
+              ) : (
+                <>
+                  {formatCurrency(item.price)}
+                  {kind === "services" && <small className="ml-0.5 text-[9.5px] font-normal text-slate-500">/ses</small>}
+                </>
+              )}
+            </span>
 
-        <div className="mt-auto pt-4 flex items-baseline">
-          <span className="text-lg font-extrabold text-forest">
-            {item.isNegotiable ? (
-              <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-700">
-                Negotiable
-                <span className="text-xs font-semibold text-emerald-600/80">(আলোচনা সাপেক্ষ)</span>
+            <div className="flex shrink-0 items-center gap-1">
+              {onOpen3D && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onOpen3D();
+                  }}
+                  title="View 3D Visiting Card"
+                  aria-label="View 3D Visiting Card"
+                  data-testid="open-3d-card-btn"
+                  className="grid h-[26px] w-[26px] place-items-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 shadow-2xs transition hover:bg-forest hover:text-lime"
+                >
+                  <CreditCard size={12} />
+                </button>
+              )}
+              {!isOwnListing && (
+                <button
+                  type="button"
+                  onClick={handleMessageClick}
+                  title="Message shop owner"
+                  aria-label="Message shop owner"
+                  className="grid h-[26px] w-[26px] place-items-center rounded-full border border-forest/15 bg-cream/80 text-forest shadow-2xs transition hover:bg-forest hover:text-white"
+                >
+                  <MessageSquare size={12} />
+                </button>
+              )}
+              <span
+                title="View details"
+                aria-label="View details"
+                className="grid h-[26px] w-[26px] place-items-center rounded-full bg-emerald-50 text-emerald-700 transition group-hover:bg-forest group-hover:text-white"
+              >
+                <ArrowUpRight size={12} />
               </span>
-            ) : (
-              <>
-                {formatCurrency(item.price)}
-                {kind === "services" && <small className="ml-1 text-xs font-normal text-slate-500">/ session</small>}
-              </>
-            )}
-          </span>
-        </div>
-
-        <div className="mt-4 flex items-center justify-end gap-1.5 border-t border-slate-100 pt-3.5">
-          {onOpen3D && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onOpen3D();
-              }}
-              title="View 3D Visiting Card"
-              aria-label="View 3D Visiting Card"
-              data-testid="open-3d-card-btn"
-              className="grid h-8 w-8 place-items-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-800 shadow-2xs transition hover:bg-forest hover:text-lime"
-            >
-              <CreditCard size={14} />
-            </button>
-          )}
-          {!isOwnListing && (
-            <button
-              type="button"
-              onClick={handleMessageClick}
-              title="Message shop owner"
-              aria-label="Message shop owner"
-              className="grid h-8 w-8 place-items-center rounded-full border border-forest/15 bg-cream/80 text-forest shadow-2xs transition hover:bg-forest hover:text-white"
-            >
-              <MessageSquare size={14} />
-            </button>
-          )}
-          <span
-            title="View details"
-            aria-label="View details"
-            className="grid h-8 w-8 place-items-center rounded-full bg-emerald-50 text-emerald-700 transition group-hover:bg-forest group-hover:text-white"
-          >
-            <ArrowUpRight size={15} />
-          </span>
+            </div>
+          </div>
         </div>
       </div>
-    </Link >
+    </Link>
   );
 }

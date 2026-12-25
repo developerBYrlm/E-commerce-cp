@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { io } from "socket.io-client";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -195,6 +196,15 @@ export default function ClipsTheaterPlayer({
 
     fetchClipsBatch({ reset: true, audio: audioFilter, hashtag: hashtagFilter, focusId: initialClipId });
   }, [audioFilter, hashtagFilter, initialClipId]);
+
+  // Refresh Clips feed immediately for all roles & guests when an Admin approves/updates a clip
+  useEffect(() => {
+    const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, { withCredentials: true });
+    socket.on("clips:updated", () => {
+      fetchClipsBatch({ reset: true, audio: audioFilter, hashtag: hashtagFilter, focusId: initialClipId });
+    });
+    return () => socket.disconnect();
+  }, [audioFilter, hashtagFilter, initialClipId, fetchClipsBatch]);
 
   // Track currently visible slide with IntersectionObserver
   useEffect(() => {

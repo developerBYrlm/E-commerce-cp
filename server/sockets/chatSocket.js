@@ -1,3 +1,5 @@
+import mongoose from "mongoose";
+
 // In-memory presence map: userId (string) -> Set of socket IDs
 const onlineUsers = new Map();
 // In-memory last seen timestamps: userId (string) -> Date
@@ -24,8 +26,8 @@ export function registerChatSocketHandlers(io, socket) {
   }
   onlineUsers.get(userId).add(socket.id);
 
-  // Broadcast user came online
-  io.emit("presence:update", {
+  // Broadcast user came online strictly to authenticated users (not unauthenticated guests)
+  io.to("auth:users").emit("presence:update", {
     userId,
     status: "online",
   });
@@ -35,8 +37,9 @@ export function registerChatSocketHandlers(io, socket) {
     if (typeof callback !== "function") return;
     if (!Array.isArray(userIds)) return callback({});
     const result = {};
-    for (const id of userIds) {
+    for (const id of userIds.slice(0, 100)) {
       const sId = String(id);
+      if (!mongoose.isValidObjectId(sId)) continue;
       result[sId] = {
         isOnline: isUserOnline(sId),
         lastSeen: getUserLastSeen(sId),
@@ -46,20 +49,20 @@ export function registerChatSocketHandlers(io, socket) {
   });
 
   // Real-time typing indicators (strictly in-memory)
-  socket.on("chat:typing", ({ conversationId, recipientId, isTyping }) => {
-    if (!recipientId || !conversationId) return;
+  socket.on("chat:typing", ({ conversationId, recipientId, isTyping } = {}) => {
+    if (!recipientId || !conversationId || !mongoose.isValidObjectId(String(recipientId))) return;
     io.to(`user:${recipientId}`).emit("chat:typing", {
-      conversationId,
+      conversationId: String(conversationId),
       senderId: userId,
       isTyping: Boolean(isTyping),
     });
   });
 
   // Real-time read receipt notification
-  socket.on("chat:mark_read", ({ conversationId, recipientId }) => {
-    if (!recipientId || !conversationId) return;
+  socket.on("chat:mark_read", ({ conversationId, recipientId } = {}) => {
+    if (!recipientId || !conversationId || !mongoose.isValidObjectId(String(recipientId))) return;
     io.to(`user:${recipientId}`).emit("chat:messages_read", {
-      conversationId,
+      conversationId: String(conversationId),
       readerId: userId,
     });
   });
@@ -73,7 +76,7 @@ export function registerChatSocketHandlers(io, socket) {
         onlineUsers.delete(userId);
         const now = new Date();
         lastSeenMap.set(userId, now);
-        io.emit("presence:update", {
+        io.to("auth:users").emit("presence:update", {
           userId,
           status: "offline",
           lastSeen: now,

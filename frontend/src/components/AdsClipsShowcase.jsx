@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { io } from "socket.io-client";
 import {
   ChevronLeft,
   ChevronRight,
@@ -60,8 +61,13 @@ export default function AdsClipsShowcase() {
       }
     }
     loadRankedShowcase();
+    const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, { withCredentials: true });
+    socket.on("clips:updated", () => {
+      if (mounted) loadRankedShowcase();
+    });
     return () => {
       mounted = false;
+      socket.disconnect();
     };
   }, [user?._id]);
 
@@ -373,9 +379,14 @@ export default function AdsClipsShowcase() {
                           <span className="truncate">{clip.shopName}</span>
                           {clip.verified && <VerifiedBadge size={10} />}
                         </span>
-                        <span className="inline-flex shrink-0 items-center gap-0.5 font-bold">
+                        <button
+                          type="button"
+                          onClick={(e) => handleQuickReaction(e, clip)}
+                          aria-label={isHearted ? "Remove heart reaction" : "React with heart"}
+                          className="pointer-events-auto inline-flex shrink-0 items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-0.5 font-bold backdrop-blur-xs active:scale-90"
+                        >
                           {isHearted ? "❤️" : "🤍"} {formatCompactCount(clip.likes || 0)}
-                        </span>
+                        </button>
                       </div>
                     </div>
 

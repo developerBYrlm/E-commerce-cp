@@ -39,7 +39,7 @@ export default function AuthPage({ mode = "login" }) {
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
   const redirectParam = params.get("redirect");
   const redirectTarget =
-    redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//")
+    redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//") && !redirectParam.startsWith("/\\")
       ? redirectParam
       : "/dashboard";
   const { register, handleSubmit, control, setError, clearErrors, formState: { errors } } = useForm({
@@ -209,7 +209,7 @@ export default function AuthPage({ mode = "login" }) {
           toast.success(data.message || "OTP sent to your email! (Valid for 1 min)");
         } else {
           if (!forgotOtp.trim()) throw new Error("Please enter the 6-digit OTP code from your email.");
-          if (forgotNewPassword.length < 6) throw new Error("New password must be at least 6 characters.");
+          if (forgotNewPassword.length < 8) throw new Error("New password must be at least 8 characters.");
           const { data } = await api.post("/auth/reset-password", {
             email: forgotEmail,
             otp: forgotOtp.trim(),
@@ -388,12 +388,12 @@ export default function AuthPage({ mode = "login" }) {
               />
             </label>
             <label className="form-control gap-1.5">
-              <span className="text-xs font-semibold text-forest">New password (min 10 chars; 6 for admin)</span>
+              <span className="text-xs font-semibold text-forest">New password (at least 8 characters)</span>
               <span className="relative block">
                 <input
                   type={showPassword ? "text" : "password"}
                   required
-                  minLength={6}
+                  minLength={8}
                   value={forgotNewPassword}
                   onChange={(e) => setForgotNewPassword(e.target.value)}
                   placeholder="Enter new password"
@@ -435,11 +435,11 @@ export default function AuthPage({ mode = "login" }) {
               <input
                 type={showPassword ? "text" : "password"}
                 className="input input-bordered w-full rounded-xl bg-white pr-12"
-                placeholder={registerMode || mode === "reset" ? "At least 10 characters" : "Your password"}
+                placeholder={registerMode || mode === "reset" ? "At least 8 characters" : "Your password"}
                 {...register("password", {
                   required: "Password is required",
                   ...(registerMode || mode === "reset"
-                    ? { minLength: { value: 10, message: "Password must be at least 10 characters" } }
+                    ? { minLength: { value: 8, message: "Password must be at least 8 characters" } }
                     : {}),
                 })}
               />

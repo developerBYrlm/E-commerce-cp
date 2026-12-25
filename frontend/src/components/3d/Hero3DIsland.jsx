@@ -854,7 +854,11 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
       leafMid: new THREE.MeshStandardMaterial({ color: "#3f9c35", roughness: 0.72, metalness: 0.02 }),
       leafDark: new THREE.MeshStandardMaterial({ color: "#2d7525", roughness: 0.72, metalness: 0.02 }),
       lampMetal: new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.4, metalness: 0.6 }),
-      lampGlow: new THREE.MeshBasicMaterial({ color: "#fef08a" }),
+      lampGlow: new THREE.MeshStandardMaterial({
+        color: "#fef08a",
+        emissive: "#fde047",
+        emissiveIntensity: 0.35,
+      }),
 
       carRed: new THREE.MeshStandardMaterial({ color: "#dc2626", roughness: 0.2, metalness: 0.22 }),
       carBlue: new THREE.MeshStandardMaterial({ color: "#2563eb", roughness: 0.2, metalness: 0.22 }),
@@ -863,8 +867,23 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
       cngYellow: new THREE.MeshStandardMaterial({ color: "#facc15", roughness: 0.4, metalness: 0.05 }),
       wheelRubber: new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.85, metalness: 0.05 }),
       wheelHub: new THREE.MeshStandardMaterial({ color: "#cbd5e1", roughness: 0.2, metalness: 0.85 }),
-      headlightGlow: new THREE.MeshBasicMaterial({ color: "#fef08a" }),
-      taillightGlow: new THREE.MeshBasicMaterial({ color: "#ef4444" }),
+      headlightGlow: new THREE.MeshStandardMaterial({
+        color: "#fef08a",
+        emissive: "#fef08a",
+        emissiveIntensity: 0.45,
+      }),
+      taillightGlow: new THREE.MeshStandardMaterial({
+        color: "#f87171",
+        emissive: "#ef4444",
+        emissiveIntensity: 0.35,
+      }),
+      headlightBeam: new THREE.MeshBasicMaterial({
+        color: "#fef9c3",
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
 
       skinTone: new THREE.MeshStandardMaterial({ color: "#fed7aa", roughness: 0.65, metalness: 0.02 }),
       skinToneAlt: new THREE.MeshStandardMaterial({ color: "#fbcfe8", roughness: 0.65, metalness: 0.02 }),
@@ -1094,6 +1113,23 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     autoRoof.position.set(0, 4.5, 0);
     const autoSign = new THREE.Mesh(new RoundedBoxGeometry(10.0, 0.85, 0.16, 2, 0.04), mats.autoRed);
     autoSign.position.set(0, 3.9, 2.65);
+    // Wrap red trim band & recessed showroom windows onto the rear and sides so 360° orbit looks architectural
+    const autoBackBand = new THREE.Mesh(new RoundedBoxGeometry(11.75, 0.5, 0.16, 2, 0.04), mats.autoRed);
+    autoBackBand.position.set(0, 3.9, -2.62);
+    const autoSideBandL = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.5, 5.3, 2, 0.04), mats.autoRed);
+    autoSideBandL.position.set(-5.82, 3.9, 0);
+    const autoSideBandR = autoSideBandL.clone();
+    autoSideBandR.position.x = 5.82;
+    autoGroup.add(autoBackBand, autoSideBandL, autoSideBandR);
+    [-3.6, -1.2, 1.2, 3.6].forEach((wx) => {
+      const rw = new THREE.Mesh(new RoundedBoxGeometry(1.6, 1.25, 0.1, 2, 0.02), mats.villaGlass);
+      rw.position.set(wx, 2.35, -2.62);
+      autoGroup.add(rw);
+    });
+    const autoSolar = new THREE.Mesh(new RoundedBoxGeometry(3.2, 0.12, 1.8, 2, 0.03), mats.autoDark);
+    autoSolar.position.set(3.5, 4.82, -0.8);
+    autoSolar.rotation.x = 0.18;
+    autoGroup.add(autoSolar);
 
     // Rooftop Giant Tire + Golden Wrench Roof Icon
     const roofTire = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.28, 16, 28), mats.wheelRubber);
@@ -1516,6 +1552,36 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     makeStreetlamp(-8.6, 8.6);
     makeStreetlamp(8.6, 8.6);
 
+    // Working miniature 4-corner traffic signal posts matching the full 3D City rules
+    const signalGroups = { r: [], y: [], g: [] };
+    [
+      [-6.5, -6.5],
+      [6.5, -6.5],
+      [6.5, 6.5],
+      [-6.5, 6.5],
+    ].forEach(([sx, sz]) => {
+      const sigPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.7, 10), mats.lampMetal);
+      sigPost.position.set(sx, 1.35, sz);
+      const sigHead = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.82, 0.24, 2, 0.04), mats.lampMetal);
+      sigHead.position.set(sx, 2.55, sz);
+      const lensGeo = new THREE.SphereGeometry(0.085, 10, 10);
+      const rM = new THREE.MeshStandardMaterial({ color: "#450a0a", emissive: "#ef4444", emissiveIntensity: 0.1 });
+      const yM = new THREE.MeshStandardMaterial({ color: "#451a03", emissive: "#f59e0b", emissiveIntensity: 0.1 });
+      const gM = new THREE.MeshStandardMaterial({ color: "#052e16", emissive: "#22c55e", emissiveIntensity: 0.1 });
+      const rS = new THREE.Mesh(lensGeo, rM);
+      const yS = new THREE.Mesh(lensGeo, yM);
+      const gS = new THREE.Mesh(lensGeo, gM);
+      rS.position.set(0, 0.24, 0.12);
+      yS.position.set(0, 0, 0.12);
+      gS.position.set(0, -0.24, 0.12);
+      sigHead.add(rS, yS, gS);
+      utilityGroup.add(sigPost, sigHead);
+      signalGroups.r.push(rM);
+      signalGroups.y.push(yM);
+      signalGroups.g.push(gM);
+    });
+    animatedRefs.current.signalGroups = signalGroups;
+
     const natureGroup = new THREE.Group();
     diorama.add(natureGroup);
     const makePuffyClayTree = (tx, tz, scale = 1.0, leafMat = mats.leafMid) => {
@@ -1553,6 +1619,13 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     const vehicleGroup = new THREE.Group();
     diorama.add(vehicleGroup);
 
+    const addDioramaBeam = (parent, frontZ, width = 1.6, len = 3.2) => {
+      const beam = new THREE.Mesh(new THREE.PlaneGeometry(width, len), mats.headlightBeam);
+      beam.rotation.x = -Math.PI / 2;
+      beam.position.set(0, 0.05, frontZ + len / 2);
+      parent.add(beam);
+    };
+
     const createSedan = (bodyMat) => {
       const car = new THREE.Group();
       const body = new THREE.Mesh(new RoundedBoxGeometry(1.4, 0.58, 2.6, 4, 0.18), bodyMat);
@@ -1566,6 +1639,7 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
       hl2.position.set(0.46, 0.52, 1.31);
       const tl = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.08, 0.05, 2, 0.02), mats.taillightGlow);
       tl.position.set(0, 0.52, -1.31);
+      addDioramaBeam(car, 1.32, 1.8, 3.2);
       car.add(body, cabin, hl1, hl2, tl);
 
       const wheels = [];
@@ -1587,7 +1661,14 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
       lower.position.y = 0.42;
       const hood = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.65, 1.3, 4, 0.14), mats.cngYellow);
       hood.position.set(0, 0.95, -0.25);
-      cng.add(lower, hood);
+      const hl1 = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.12, 0.05, 2, 0.02), mats.headlightGlow);
+      hl1.position.set(-0.34, 0.44, 1.01);
+      const hl2 = hl1.clone();
+      hl2.position.x = 0.34;
+      const tl = new THREE.Mesh(new RoundedBoxGeometry(0.84, 0.08, 0.05, 2, 0.02), mats.taillightGlow);
+      tl.position.set(0, 0.44, -1.01);
+      addDioramaBeam(cng, 1.02, 1.4, 2.8);
+      cng.add(lower, hood, hl1, hl2, tl);
       const wheels = [];
       [
         [0, 0.8],
@@ -1619,7 +1700,12 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
       helmet.position.set(0, 1.25, 0);
       const bag = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.45, 0.38, 2, 0.04), mats.leafLight);
       bag.position.set(0, 0.9, -0.32);
-      bike.add(frame, w1, w2, rider, helmet, bag);
+      const hl = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.12, 0.06, 2, 0.02), mats.headlightGlow);
+      hl.position.set(0, 0.52, 0.72);
+      const tl = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.1, 0.06, 2, 0.02), mats.taillightGlow);
+      tl.position.set(0, 0.52, -0.72);
+      addDioramaBeam(bike, 0.72, 1.0, 2.5);
+      bike.add(frame, w1, w2, rider, helmet, bag, hl, tl);
       return { car: bike, wheels: [w1, w2] };
     };
 
@@ -1650,17 +1736,24 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
     addVehicleHitbox(deliveryBike.car, 1.2, 1.7, 2.1);
 
     const fleet = [
-      { mesh: redCar.car, wheels: redCar.wheels, progress: 0.05, speed: 0.032, meta: DIORAMA_VEHICLES[0] },
-      { mesh: blueCar.car, wheels: blueCar.wheels, progress: 0.35, speed: 0.034, meta: DIORAMA_VEHICLES[1] },
-      { mesh: yellowCar.car, wheels: yellowCar.wheels, progress: 0.68, speed: 0.03, meta: DIORAMA_VEHICLES[2] },
-      { mesh: cngVeh.car, wheels: cngVeh.wheels, progress: 0.5, speed: 0.027, meta: DIORAMA_VEHICLES[3] },
-      { mesh: deliveryBike.car, wheels: deliveryBike.wheels, progress: 0.85, speed: 0.04, meta: DIORAMA_VEHICLES[4] },
+      { mesh: redCar.car, wheels: redCar.wheels, progress: 0.0, speed: 0.032, curSpeed: 0.032, meta: DIORAMA_VEHICLES[0] },
+      { mesh: blueCar.car, wheels: blueCar.wheels, progress: 0.2, speed: 0.032, curSpeed: 0.032, meta: DIORAMA_VEHICLES[1] },
+      { mesh: yellowCar.car, wheels: yellowCar.wheels, progress: 0.4, speed: 0.031, curSpeed: 0.031, meta: DIORAMA_VEHICLES[2] },
+      { mesh: cngVeh.car, wheels: cngVeh.wheels, progress: 0.6, speed: 0.029, curSpeed: 0.029, meta: DIORAMA_VEHICLES[3] },
+      { mesh: deliveryBike.car, wheels: deliveryBike.wheels, progress: 0.8, speed: 0.035, curSpeed: 0.035, meta: DIORAMA_VEHICLES[4] },
     ];
     fleet.forEach((v) => {
       v.mesh.userData.vehicle = v.meta;
       vehicleGroup.add(v.mesh);
     });
     animatedRefs.current.fleet = fleet;
+    animatedRefs.current.nightMats = {
+      headlight: mats.headlightGlow,
+      taillight: mats.taillightGlow,
+      beam: mats.headlightBeam,
+      lamp: mats.lampGlow,
+      glass: mats.villaGlass,
+    };
 
     // ========================================================
     // 14. ANIMATED NEIGHBORHOOD WALKERS
@@ -1798,16 +1891,60 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
 
       controls.update();
 
+      // Animate miniature traffic signals (Red -> Yellow -> Green)
+      const sigCycle = time % 12;
+      const sigPhase = sigCycle < 5 ? "green" : sigCycle < 6.5 ? "yellow" : "red";
+      const sg = animatedRefs.current.signalGroups;
+      if (sg) {
+        sg.r.forEach((m) => { m.emissiveIntensity = sigPhase === "red" ? 2.4 : 0.08; });
+        sg.y.forEach((m) => { m.emissiveIntensity = sigPhase === "yellow" ? 2.4 : 0.08; });
+        sg.g.forEach((m) => { m.emissiveIntensity = sigPhase === "green" ? 2.4 : 0.08; });
+      }
+
       if (animatedRefs.current.fleet) {
-        animatedRefs.current.fleet.forEach((v) => {
-          v.progress = (v.progress + v.speed * delta) % 1;
+        const fleetArr = animatedRefs.current.fleet;
+        const crosswalkStops = [0.22, 0.72]; // stop cleanly ahead of zebra crosswalks on red/yellow
+        for (let i = 0; i < fleetArr.length; i += 1) {
+          const v = fleetArr[i];
+          let targetSpeed = v.speed;
+
+          // Obey red/yellow signal just before crosswalks
+          if (sigPhase !== "green") {
+            for (const stopP of crosswalkStops) {
+              let dist = (stopP - v.progress) % 1;
+              if (dist < 0) dist += 1;
+              if (dist < 0.035) {
+                targetSpeed = 0;
+                break;
+              }
+            }
+          }
+
+          // Safe following distance behind vehicle ahead on loop (zero collisions!)
+          for (let j = 0; j < fleetArr.length; j += 1) {
+            if (i === j) continue;
+            let gap = (fleetArr[j].progress - v.progress) % 1;
+            if (gap < 0) gap += 1;
+            if (gap < 0.115) {
+              targetSpeed = 0;
+              break;
+            }
+            if (gap < 0.175) {
+              targetSpeed = Math.min(targetSpeed, v.speed * ((gap - 0.115) / 0.06));
+            }
+          }
+
+          v.curSpeed += (targetSpeed - v.curSpeed) * Math.min(1, delta * 7);
+          v.progress = (v.progress + v.curSpeed * delta) % 1;
           const { x, z, heading } = getRoadTrackPoint(v.progress);
           v.mesh.position.set(x, roadY, z);
           v.mesh.rotation.y = heading;
-          v.wheels?.forEach((w) => {
-            w.rotation.x += delta * 12;
-          });
-        });
+          if (v.curSpeed > 0.001) {
+            v.wheels?.forEach((w) => {
+              w.rotation.x += delta * 12 * (v.curSpeed / v.speed);
+            });
+          }
+        }
       }
 
       if (animatedRefs.current.pinObjects) {
@@ -1894,6 +2031,19 @@ export default function Hero3DIsland({ shops: propShops, products: propProducts,
       lights.dirLight.intensity = 0.95;
       lights.fillLight.color.set("#6366f1");
       lights.fillLight.intensity = 0.55;
+    }
+
+    // Turn ON vehicle headlights, taillights, soft headlight beams & streetlights in night mode
+    const nm = animatedRefs.current.nightMats;
+    if (nm) {
+      const isNight = timeOfDay === "night";
+      const isSunset = timeOfDay === "sunset";
+      nm.headlight.emissiveIntensity = isNight ? 3.2 : isSunset ? 1.6 : 0.45;
+      nm.taillight.emissiveIntensity = isNight ? 2.8 : isSunset ? 1.4 : 0.35;
+      nm.beam.opacity = isNight ? 0.32 : isSunset ? 0.12 : 0;
+      nm.lamp.emissiveIntensity = isNight ? 2.6 : isSunset ? 1.15 : 0.35;
+      nm.glass.emissive.set("#fde047");
+      nm.glass.emissiveIntensity = isNight ? 0.9 : isSunset ? 0.38 : 0.0;
     }
   }, [timeOfDay]);
 

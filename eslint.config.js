@@ -28,6 +28,7 @@ export default [
         requestAnimationFrame: "readonly",
         cancelAnimationFrame: "readonly",
         ResizeObserver: "readonly",
+        __APP_VERSION__: "readonly",
       },
     },
     rules: {

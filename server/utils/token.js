@@ -5,6 +5,7 @@ export function signToken(user) {
     throw new Error("JWT_SECRET must contain at least 32 characters");
   }
   return jwt.sign({ sub: user.id, role: user.role }, process.env.JWT_SECRET, {
+    algorithm: "HS256",
     expiresIn: process.env.JWT_EXPIRES_IN || "7d",
   });
 }

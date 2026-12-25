@@ -20,11 +20,22 @@ import { allocateUniqueUid, assertEmailAndPhoneUnique, normalizePhone } from "..
 
 const clientAppUrl = process.env.CLIENT_APP_URL || (process.env.CLIENT_URL || "http://localhost:5173").split(",")[0].trim();
 
-function setSession(res, user) {
+function getSessionCookieOptions(req) {
+  const isHttpsProxy = req?.headers?.["x-forwarded-proto"] === "https" || req?.secure === true;
+  const secure = process.env.COOKIE_SECURE === "true" || (process.env.NODE_ENV === "production" && isHttpsProxy);
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: "lax",
+    path: "/",
+  };
+}
+
+function setSession(res, user, req) {
   const token = signToken(user);
   res.cookie("token", token, {
-    httpOnly: true, secure: process.env.COOKIE_SECURE === "true",
-    sameSite: "lax", maxAge: 7 * 24 * 60 * 60 * 1000,
+    ...getSessionCookieOptions(req),
+    maxAge: 7 * 24 * 60 * 60 * 1000,
   });
   return token;
 }
@@ -50,7 +61,7 @@ export const register = asyncHandler(async (req, res) => {
   const existingToken = req.cookies?.token || req.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (existingToken) {
     try {
-      const payload = jwt.verify(existingToken, process.env.JWT_SECRET);
+      const payload = jwt.verify(existingToken, process.env.JWT_SECRET, { algorithms: ["HS256"] });
       if (payload?.sub) {
         const existingUser = await User.findById(payload.sub);
         if (existingUser && existingUser.status === "active") {
@@ -120,7 +131,7 @@ export const login = asyncHandler(async (req, res) => {
   const existingToken = req.cookies?.token || req.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (existingToken) {
     try {
-      const payload = jwt.verify(existingToken, process.env.JWT_SECRET);
+      const payload = jwt.verify(existingToken, process.env.JWT_SECRET, { algorithms: ["HS256"] });
       if (payload?.sub) {
         const existingUser = await User.findById(payload.sub);
         if (existingUser && existingUser.status === "active") {
@@ -174,12 +185,12 @@ export const login = asyncHandler(async (req, res) => {
   if (!user.uid) user.uid = await allocateUniqueUid(User, user.role);
   user.lastLoginAt = new Date();
   await user.save({ validateBeforeSave: false });
-  setSession(res, user);
+  setSession(res, user, req);
   res.json({ user: publicUser(user) });
 });
 
-export const logout = (_req, res) => {
-  res.clearCookie("token", { httpOnly: true, secure: process.env.COOKIE_SECURE === "true", sameSite: "lax" });
+export const logout = (req, res) => {
+  res.clearCookie("token", getSessionCookieOptions(req));
   res.json({ message: "Signed out" });
 };
 
@@ -278,8 +289,8 @@ export const forgotPassword = asyncHandler(async (req, res) => {
 
 export const resetPassword = asyncHandler(async (req, res) => {
   const { token: rawToken, email, otp, password } = req.body;
-  if (typeof password !== "string" || password.length < 6 || password.length > 128) {
-    return res.status(400).json({ message: "New password must be between 6 and 128 characters" });
+  if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+    return res.status(400).json({ message: "New password must be between 8 and 128 characters" });
   }
 
   // Primary flow: Email + 6-digit OTP
@@ -301,9 +312,8 @@ export const resetPassword = asyncHandler(async (req, res) => {
       });
     }
 
-    const minLen = user.role === "admin" ? 6 : 10;
-    if (password.length < minLen) {
-      return res.status(400).json({ message: `Password must be at least ${minLen} characters for ${user.role} accounts.` });
+    if (password.length < 8) {
+      return res.status(400).json({ message: "Password must be at least 8 characters." });
     }
 
     user.password = password;
@@ -322,9 +332,8 @@ export const resetPassword = asyncHandler(async (req, res) => {
   const token = crypto.createHash("sha256").update(rawToken).digest("hex");
   const user = await User.findOne({ resetPasswordToken: token, resetPasswordExpires: { $gt: Date.now() } }).select("+password +passwordSecurity");
   if (!user) return res.status(400).json({ message: "Password reset link is invalid or has expired" });
-  const minLen = user.role === "admin" ? 6 : 10;
-  if (password.length < minLen) {
-    return res.status(400).json({ message: `Password must be at least ${minLen} characters.` });
+  if (password.length < 8) {
+    return res.status(400).json({ message: "Password must be at least 8 characters." });
   }
   user.password = password;
   user.resetPasswordToken = undefined;
@@ -338,7 +347,7 @@ export const googleLogin = asyncHandler(async (req, res) => {
   const existingToken = req.cookies?.token || req.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (existingToken) {
     try {
-      const payload = jwt.verify(existingToken, process.env.JWT_SECRET);
+      const payload = jwt.verify(existingToken, process.env.JWT_SECRET, { algorithms: ["HS256"] });
       if (payload?.sub) {
         const existingUser = await User.findById(payload.sub);
         if (existingUser && existingUser.status === "active") {
@@ -359,6 +368,6 @@ export const googleLogin = asyncHandler(async (req, res) => {
   let user = await User.findOne({ email });
   if (!user) user = await User.create({ name: profile.name || email, email, avatar: profile.picture, isVerified: false });
   if (user.status !== "active") return res.status(403).json({ message: "This account is unavailable" });
-  setSession(res, user);
+  setSession(res, user, req);
   res.json({ user: publicUser(user) });
 });

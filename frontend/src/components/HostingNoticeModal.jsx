@@ -6,7 +6,6 @@ import {
   Film,
   Image as ImageIcon,
   Layers,
-  Loader2,
   MapPin,
   Server,
   Sparkles,
@@ -98,7 +97,7 @@ export default function HostingNoticeModal() {
                   id="hosting-notice-title"
                   className="mt-1.5 text-base sm:text-lg font-black tracking-tight text-forest dark:text-white"
                 >
-                  Server &amp; Project Status
+                  Free Hosting Server Notice
                 </h2>
               </div>
             </div>
@@ -121,51 +120,6 @@ export default function HostingNoticeModal() {
                     {label}
                   </span>
                 ))}
-              </div>
-            </div>
-
-            {/* 93% Under Processing Progress Box */}
-            <div className="mt-4 rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/25">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-forest dark:text-lime">
-                  <Loader2 size={14} className="animate-spin text-emerald-600 dark:text-lime" />
-                  Project Under Processing
-                </span>
-                <span
-                  data-testid="hosting-notice-progress-label"
-                  className="rounded-full bg-forest px-2.5 py-0.5 text-[11px] font-black tabular-nums text-lime shadow-2xs"
-                >
-                  93% Complete
-                </span>
-              </div>
-
-              {/* Animated loading bar */}
-              <div
-                className="relative mt-3 h-3 w-full overflow-hidden rounded-full bg-emerald-200/70 dark:bg-slate-800"
-                role="progressbar"
-                aria-valuenow={93}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="Project completion progress"
-              >
-                <motion.div
-                  initial={{ width: "0%" }}
-                  animate={{ width: "93%" }}
-                  transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1], delay: 0.15 }}
-                  className="relative h-full rounded-full bg-gradient-to-r from-forest via-emerald-500 to-lime"
-                >
-                  <motion.span
-                    aria-hidden="true"
-                    animate={{ x: ["-100%", "220%"] }}
-                    transition={{ repeat: Infinity, duration: 1.8, ease: "linear" }}
-                    className="absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent"
-                  />
-                </motion.div>
-              </div>
-
-              <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-emerald-900/80 dark:text-emerald-200/80">
-                <span>Not fully complete yet · Polishing features</span>
-                <span className="font-bold tabular-nums">7% left</span>
               </div>
             </div>
 

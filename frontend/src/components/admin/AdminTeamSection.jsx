@@ -99,6 +99,10 @@ export default function AdminTeamSection() {
 
   const handleSaveEdit = async (e) => {
     e.preventDefault();
+    if (editForm.password.trim() && editForm.password.trim().length < 8) {
+      toast.error("Password must be at least 8 characters.");
+      return;
+    }
     if (editForm.password.trim() && !editForm.otp.trim()) {
       toast.error("Please request and enter the OTP sent to this admin's email.");
       return;
@@ -219,12 +223,12 @@ export default function AdminTeamSection() {
             />
           </label>
           <label className="form-control gap-1">
-            <span className="text-xs font-bold text-slate-600">Password (min 6 chars) *</span>
+            <span className="text-xs font-bold text-slate-600">Password (min 8 chars) *</span>
             <span className="relative block">
               <input
                 type={showCreatePassword ? "text" : "password"}
                 required
-                minLength={6}
+                minLength={8}
                 value={createForm.password}
                 onChange={(e) => setCreateForm((f) => ({ ...f, password: e.target.value }))}
                 placeholder="Password"
@@ -317,9 +321,10 @@ export default function AdminTeamSection() {
                     <KeyRound size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       type={showEditPassword ? "text" : "password"}
+                      minLength={8}
                       value={editForm.password}
                       onChange={(e) => setEditForm((f) => ({ ...f, password: e.target.value }))}
-                      placeholder="New password (OTP required if set)"
+                      placeholder="New password (min 8 chars, OTP if set)"
                       className="input input-sm input-bordered w-full pl-8 pr-9 rounded-xl bg-white"
                     />
                     <button

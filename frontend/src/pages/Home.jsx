@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import SearchBar from "../components/SearchBar";
+import { RiseCard, RiseSection } from "../components/SectionMotion";
 import ProductImageSlider from "../components/ProductImageSlider";
 import { useCollection } from "../hooks/useApi";
 import { useAuth } from "../contexts/AuthContext";
@@ -473,9 +474,11 @@ export default function Home() {
       </section>
 
       {/* ADS CLIPS (VIDEO SHOWCASE) */}
-      <ClipsErrorBoundary>
-        <AdsClipsShowcase />
-      </ClipsErrorBoundary>
+      <RiseSection distance={34}>
+        <ClipsErrorBoundary>
+          <AdsClipsShowcase />
+        </ClipsErrorBoundary>
+      </RiseSection>
 
       {/* 3D CATEGORIES CAROUSEL WITH INTERACTIVE 3D DROPDOWN DRAWER */}
       <section className="relative z-10 bg-white py-16 sm:py-20">
@@ -487,12 +490,12 @@ export default function Home() {
             link="/shops"
           />
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-            {CATEGORIES_DATA.map((category) => {
+            {CATEGORIES_DATA.map((category, idx) => {
               const isSelected = activeCategory?.id === category.id;
               return (
+                <RiseCard key={category.id} index={idx} immediateCount={0} distance={36}>
                 <button
                   type="button"
-                  key={category.id}
                   onClick={() => {
                     if (isSelected) {
                       setActiveCategory(null);
@@ -547,6 +550,7 @@ export default function Home() {
                     </div>
                   )}
                 </button>
+                </RiseCard>
               );
             })}
           </div>
@@ -839,33 +843,38 @@ export default function Home() {
       {/* EXCLUSIVE NEIGHBORHOOD DISCOUNTS: PRODUCTS & SERVICES AD SHOWCASE */}
       <section className="relative z-10 mx-auto max-w-7xl px-4 py-10 sm:px-5 sm:py-20 lg:px-8 space-y-10 sm:space-y-14">
         {/* 1. PRODUCT DISCOUNT AD SHOWCASE */}
-        <div>
-          <SectionHeading
-            eyebrow="Special Product Deals & Offers"
-            title="Exclusive Local Product Discounts"
-            note="Handpicked products on discount directly from neighborhood shop owners. Ads rotate automatically!"
-            link="/products"
-            mapLink="/products?onSale=true&view=map"
-            action="View All Products"
-          />
-          <DiscountDealsShowcase />
-        </div>
+        <RiseSection distance={40}>
+          <div>
+            <SectionHeading
+              eyebrow="Special Product Deals & Offers"
+              title="Exclusive Local Product Discounts"
+              note="Handpicked products on discount directly from neighborhood shop owners. Ads rotate automatically!"
+              link="/products"
+              mapLink="/products?onSale=true&view=map"
+              action="View All Products"
+            />
+            <DiscountDealsShowcase />
+          </div>
+        </RiseSection>
 
         {/* 2. SERVICE DISCOUNT AD SHOWCASE (RIGHT BELOW PRODUCT SHOWCASE) */}
-        <div>
-          <SectionHeading
-            eyebrow="Special Service Deals & Offers"
-            title="Exclusive Local Service Discounts"
-            note="Verified service discounts and special promotional rates from skilled local providers. Ads rotate automatically!"
-            link="/services"
-            mapLink="/services?view=map"
-            action="View All Services"
-          />
-          <ServiceDealsShowcase />
-        </div>
+        <RiseSection distance={40} delay={0.05}>
+          <div>
+            <SectionHeading
+              eyebrow="Special Service Deals & Offers"
+              title="Exclusive Local Service Discounts"
+              note="Verified service discounts and special promotional rates from skilled local providers. Ads rotate automatically!"
+              link="/services"
+              mapLink="/services?view=map"
+              action="View All Services"
+            />
+            <ServiceDealsShowcase />
+          </div>
+        </RiseSection>
       </section>
 
       {/* LIVE NEIGHBORHOOD MAP EXPLORER (SHOPS, PRODUCTS, SERVICES & STORIES) */}
+      <RiseSection distance={38}>
       <section id="live-neighborhood-map" className="relative z-10 mx-auto max-w-7xl px-4 py-8 sm:px-5 sm:py-14 lg:px-8">
         <SectionHeading
           eyebrow="Explore Everything on Map"
@@ -926,8 +935,10 @@ export default function Home() {
           emptyMessage="No listings match that category or district filter on the map."
         />
       </section>
+      </RiseSection>
 
       {/* COMMUNITY FEED STORY + INTERACTIVE 3D CLIPS & SHORTCUTS HUB */}
+      <RiseSection distance={38}>
       <section className="relative z-10 mx-auto max-w-7xl px-4 py-10 sm:px-5 sm:py-20 lg:px-8">
         <div className="grid gap-7 sm:gap-10 lg:grid-cols-[0.78fr_1.22fr] lg:items-center">
           <div>
@@ -961,8 +972,10 @@ export default function Home() {
           <NeighborhoodActivity3DHub posts={allCatalogPosts} shops={allCatalogShops} />
         </div>
       </section>
+      </RiseSection>
 
       {/* CTA BANNER */}
+      <RiseSection distance={34}>
       <section className="relative z-10 px-4 pb-10 sm:px-5 sm:pb-20">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-6 sm:gap-8 overflow-hidden rounded-[24px] sm:rounded-[36px] bg-forest p-5 sm:p-12 text-white shadow-2xl md:flex-row md:items-center">
           <div>
@@ -1002,6 +1015,7 @@ export default function Home() {
           </div>
         </div>
       </section>
+      </RiseSection>
     </div >
   );
 }
