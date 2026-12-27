@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import Notification from "../models/Notification.js";
 
 // In-memory presence map: userId (string) -> Set of socket IDs
 const onlineUsers = new Map();
@@ -59,12 +60,33 @@ export function registerChatSocketHandlers(io, socket) {
   });
 
   // Real-time read receipt notification
-  socket.on("chat:mark_read", ({ conversationId, recipientId } = {}) => {
+  socket.on("chat:mark_read", async ({ conversationId, recipientId } = {}) => {
     if (!recipientId || !conversationId || !mongoose.isValidObjectId(String(recipientId))) return;
     io.to(`user:${recipientId}`).emit("chat:messages_read", {
       conversationId: String(conversationId),
       readerId: userId,
     });
+    if (mongoose.isValidObjectId(String(conversationId))) {
+      try {
+        const result = await Notification.updateMany(
+          {
+            recipient: userId,
+            type: "message",
+            resource: conversationId,
+            readAt: null,
+          },
+          { $set: { readAt: new Date() } }
+        );
+        if (result.modifiedCount > 0) {
+          io.to(`user:${userId}`).emit("notification:read", {
+            type: "message",
+            conversationId: String(conversationId),
+          });
+        }
+      } catch (err) {
+        console.error("Failed to sync chat:mark_read notifications:", err);
+      }
+    }
   });
 
   // On socket disconnect

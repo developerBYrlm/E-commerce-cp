@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { ArrowLeft, ArrowRight, Eye, EyeOff } from "lucide-react";
 import { AnimatePresence } from "framer-motion";
 import toast from "react-hot-toast";
@@ -11,6 +11,8 @@ import LocationFields from "../components/LocationFields";
 import ModernAuthLoader from "../components/ModernAuthLoader";
 import BrandLogo from "../components/BrandLogo";
 import { formatCountdown, useCountdown } from "../utils/countdown";
+import BangladeshPhoneInput from "../components/BangladeshPhoneInput";
+import { isValidBdPhone } from "../../../shared/phoneUtils";
 
 const MIN_LOADING_TIME = 1500;
 
@@ -321,15 +323,23 @@ export default function AuthPage({ mode = "login" }) {
           <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">I’m here as a</span><select className="select select-bordered w-full rounded-xl bg-white" {...register("role")}><option value="customer">Neighbor — discover local businesses</option><option value="owner">Business owner — grow my local business</option></select></label>
           <label className="form-control gap-2">
             <span className="text-sm font-semibold text-forest">Phone number *</span>
-            <input
-              required
-              className="input input-bordered w-full rounded-xl bg-white"
-              maxLength={30}
-              placeholder="+8801XXXXXXXXX"
-              {...register("phone", {
+            <Controller
+              name="phone"
+              control={control}
+              defaultValue=""
+              rules={{
                 required: "Phone number is required",
-                minLength: { value: 7, message: "Enter a valid phone number" },
-              })}
+                validate: (val) => isValidBdPhone(val) || "Enter 11 digits after +88",
+              }}
+              render={({ field }) => (
+                <BangladeshPhoneInput
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  required
+                  placeholder="01XXXXXXXXX"
+                />
+              )}
             />
             {errors.phone && <span className="text-xs text-red-600">{errors.phone.message}</span>}
           </label>

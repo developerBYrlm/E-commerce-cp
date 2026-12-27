@@ -54,6 +54,9 @@ export default function Navbar() {
     if (!user) return undefined;
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, { withCredentials: true });
     socket.on("notification:new", (incoming) => {
+      if (user?.role === "admin" && ["order", "booking"].includes(incoming?.type)) {
+        return;
+      }
       if (incoming?._id) {
         queryClient.setQueryData(["/notifications", { navbar: true }], (old) => {
           const prev = old?.items || [];
@@ -63,10 +66,15 @@ export default function Navbar() {
       }
       queryClient.invalidateQueries({ queryKey: ["/notifications"] });
     });
+    socket.on("notification:read", () => {
+      queryClient.invalidateQueries({ queryKey: ["/notifications"] });
+    });
     return () => socket.disconnect();
   }, [user, user?._id, user?.id, queryClient]);
 
-  const unreadNotifications = (notifQuery.data?.items || []).filter((n) => !n.readAt).length;
+  const unreadNotifications = (notifQuery.data?.items || []).filter(
+    (n) => !n.readAt && !(user?.role === "admin" && ["order", "booking"].includes(n.type))
+  ).length;
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     document.documentElement.classList.toggle("dark", dark);

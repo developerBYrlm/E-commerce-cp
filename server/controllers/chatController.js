@@ -13,6 +13,29 @@ import {
 } from "../utils/chatCompression.js";
 import { isUserOnline, getUserLastSeen } from "../sockets/chatSocket.js";
 
+async function clearUnreadMessageNotifications(io, readerId, conversationId) {
+  if (!readerId || !conversationId || !mongoose.isValidObjectId(String(conversationId))) return;
+  try {
+    const result = await Notification.updateMany(
+      {
+        recipient: readerId,
+        type: "message",
+        resource: conversationId,
+        readAt: null,
+      },
+      { $set: { readAt: new Date() } }
+    );
+    if (result.modifiedCount > 0) {
+      io?.to(`user:${String(readerId)}`).emit("notification:read", {
+        type: "message",
+        conversationId: String(conversationId),
+      });
+    }
+  } catch (err) {
+    console.error("Failed to mark message notifications read:", err);
+  }
+}
+
 /**
  * Format internal message subdoc to client response
  */
@@ -344,6 +367,11 @@ export const getMessages = asyncHandler(async (req, res) => {
     }
   }
 
+  // Always clear any unread message notifications for this conversation when opened
+  if (cursorBucketSeq === null || targetSeq === conversation.activeBucketSeq) {
+    await clearUnreadMessageNotifications(req.app.get("io"), currentUserId, conversation._id);
+  }
+
   const nextCursor = targetSeq > 0 ? targetSeq - 1 : null;
 
   res.json({
@@ -647,6 +675,8 @@ export const markRead = asyncHandler(async (req, res) => {
       readerId: sUserId,
     });
   }
+
+  await clearUnreadMessageNotifications(io, userId, conv._id);
 
   res.json({ success: true, conversationId });
 });

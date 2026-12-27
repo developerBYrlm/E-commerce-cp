@@ -2,15 +2,20 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import Notification from "../models/Notification.js";
 import Order from "../models/Order.js";
 import Shop from "../models/Shop.js";
+import User from "../models/User.js";
 import { queryBkashRefundStatus, refundBkashPayment } from "../utils/bkash.js";
 import { getCompletedBkashRefundTransaction } from "../utils/bkashPaymentValidation.js";
 
 async function notifyRefundParticipants(order, title, body, io) {
   try {
     const shop = await Shop.findById(order.shop).select("owner");
-    const recipients = new Set([String(order.customer)]);
-    if (shop?.owner) recipients.add(String(shop.owner));
-    const notifications = await Notification.insertMany([...recipients].map((recipient) => ({
+    const rawRecipients = new Set([
+      String(order.customer?._id || order.customer),
+      ...(shop?.owner ? [String(shop.owner?._id || shop.owner)] : []),
+    ]);
+    const nonAdminUsers = await User.find({ _id: { $in: [...rawRecipients] }, role: { $ne: "admin" } }).distinct("_id");
+    if (!nonAdminUsers.length) return;
+    const notifications = await Notification.insertMany(nonAdminUsers.map((recipient) => ({
       recipient,
       type: "order",
       title,

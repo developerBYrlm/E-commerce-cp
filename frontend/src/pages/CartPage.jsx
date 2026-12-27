@@ -7,6 +7,8 @@ import api from "../api/client";
 import { useAuth } from "../contexts/AuthContext";
 import { useCart } from "../contexts/CartContext";
 import { formatCurrency } from "../utils/currency";
+import BangladeshPhoneInput from "../components/BangladeshPhoneInput";
+import { formatBdPhone, isValidBdPhone } from "../../../shared/phoneUtils";
 import { getImageUrl } from "../utils/imageUrl";
 
 export default function CartPage() {
@@ -26,7 +28,7 @@ export default function CartPage() {
 
   useEffect(() => {
     if (user) {
-      if (user.phone && !phone) setPhone(user.phone);
+      if (user.phone && !phone) setPhone(formatBdPhone(user.phone));
       if (user.district) {
         setDistrict(user.district);
         setCity(user.district);
@@ -70,6 +72,9 @@ export default function CartPage() {
       if (fulfillment === "delivery" && (!street.trim() || (!city.trim() && !district.trim()))) {
         return toast.error("Enter your delivery address and district/city");
       }
+      if (fulfillment === "delivery" && phone.trim() && !isValidBdPhone(phone)) {
+        return toast.error("Enter 11 digits after +88 for delivery contact phone");
+      }
       setBusy(true);
       try {
         const body = {
@@ -83,7 +88,7 @@ export default function CartPage() {
               district: (district.trim() || city.trim() || "Dhaka"),
               subDistrict: subDistrict.trim(),
               area: area.trim(),
-              phone: phone.trim() || user?.phone || "",
+              phone: formatBdPhone(phone) || formatBdPhone(user?.phone) || "",
             },
           } : {}),
         };
@@ -282,16 +287,12 @@ export default function CartPage() {
                       placeholder="Street / House & Road Address *"
                       className="input input-bordered input-sm w-full rounded-xl bg-white text-xs"
                     />
-                    <div className="relative">
-                      <Phone size={13} className="absolute left-3 top-2.5 text-slate-400" />
-                      <input
-                        value={phone}
-                        onChange={(event) => setPhone(event.target.value)}
-                        maxLength={20}
-                        placeholder="Delivery Contact Phone (01...)"
-                        className="input input-bordered input-sm w-full pl-8 rounded-xl bg-white text-xs"
-                      />
-                    </div>
+                    <BangladeshPhoneInput
+                      value={phone}
+                      onChange={setPhone}
+                      size="sm"
+                      placeholder="01XXXXXXXXX"
+                    />
                   </div>
                 </div>
               )}

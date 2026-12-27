@@ -25,6 +25,7 @@ export default function NotificationsPage() {
     if (!user) return undefined;
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, { withCredentials: true });
     socket.on("notification:new", () => queryClient.invalidateQueries({ queryKey: ["/notifications"] }));
+    socket.on("notification:read", () => queryClient.invalidateQueries({ queryKey: ["/notifications"] }));
     socket.on("connect_error", () => {});
     return () => socket.disconnect();
   }, [user, queryClient, user?._id, user?.id]);
@@ -49,7 +50,9 @@ export default function NotificationsPage() {
     }
   }
 
-  const items = query.data?.items || [];
+  const items = (query.data?.items || []).filter(
+    (item) => !(user?.role === "admin" && ["order", "booking"].includes(item.type))
+  );
   const unread = items.filter((item) => !item.readAt).length;
   return <main className="mx-auto max-w-4xl px-4 py-6 sm:px-5 sm:py-10 lg:px-8">
     <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[.18em] text-emerald-700">Your LocalSphere</p>

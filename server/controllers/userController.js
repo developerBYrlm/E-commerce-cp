@@ -134,6 +134,14 @@ export const updateProfile = asyncHandler(async (req, res) => {
 });
 
 export const sendChangePasswordOtp = asyncHandler(async (req, res) => {
+  const { newPassword } = req.body || {};
+  const minLen = 8;
+  if (typeof newPassword !== "string" || newPassword.trim().length < minLen || newPassword.length > 128) {
+    return res.status(400).json({
+      message: `Enter a new password (at least ${minLen} characters) before requesting an OTP.`,
+    });
+  }
+
   const user = await User.findById(req.user.id).select("+otpSecurity");
   if (!user) return res.status(404).json({ message: "Account not found" });
 

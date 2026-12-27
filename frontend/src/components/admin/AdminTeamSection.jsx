@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import api from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatCountdown, useCountdown } from "../../utils/countdown";
+import BangladeshPhoneInput from "../BangladeshPhoneInput";
 
 export default function AdminTeamSection() {
   const { user: currentUser } = useAuth();
@@ -214,12 +215,11 @@ export default function AdminTeamSection() {
           </label>
           <label className="form-control gap-1">
             <span className="text-xs font-bold text-slate-600">Phone (Optional, Unique if provided)</span>
-            <input
-              type="text"
+            <BangladeshPhoneInput
+              size="sm"
               value={createForm.phone}
-              onChange={(e) => setCreateForm((f) => ({ ...f, phone: e.target.value }))}
-              placeholder="+8801..."
-              className="input input-sm input-bordered rounded-xl bg-white"
+              onChange={(val) => setCreateForm((f) => ({ ...f, phone: val }))}
+              placeholder="01XXXXXXXXX"
             />
           </label>
           <label className="form-control gap-1">
@@ -310,12 +310,11 @@ export default function AdminTeamSection() {
                     placeholder="Admin Email"
                     className="input input-sm input-bordered rounded-xl bg-white"
                   />
-                  <input
-                    type="text"
+                  <BangladeshPhoneInput
+                    size="sm"
                     value={editForm.phone}
-                    onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
-                    placeholder="Phone number"
-                    className="input input-sm input-bordered rounded-xl bg-white"
+                    onChange={(val) => setEditForm((f) => ({ ...f, phone: val }))}
+                    placeholder="01XXXXXXXXX"
                   />
                   <div className="relative">
                     <KeyRound size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />

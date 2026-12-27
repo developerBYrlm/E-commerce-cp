@@ -82,6 +82,18 @@ export const getCurrentSupportThread = asyncHandler(async (req, res) => {
     thread.unreadByUser = 0;
     await thread.save();
   }
+  if (thread && req.user?._id) {
+    const resNotif = await Notification.updateMany(
+      { recipient: req.user._id, type: "support", resource: thread._id, readAt: null },
+      { $set: { readAt: new Date() } }
+    );
+    if (resNotif.modifiedCount > 0) {
+      req.app.get("io")?.to(`user:${String(req.user._id)}`).emit("notification:read", {
+        type: "support",
+        threadId: String(thread._id),
+      });
+    }
+  }
 
   res.json({
     thread: serializeSupportThread(thread),
@@ -231,6 +243,18 @@ export const adminGetSupportThread = asyncHandler(async (req, res) => {
   if (thread.unreadByAdmin > 0) {
     thread.unreadByAdmin = 0;
     await thread.save();
+  }
+  if (req.user?._id) {
+    const resNotif = await Notification.updateMany(
+      { recipient: req.user._id, type: "support", resource: thread._id, readAt: null },
+      { $set: { readAt: new Date() } }
+    );
+    if (resNotif.modifiedCount > 0) {
+      req.app.get("io")?.to(`user:${String(req.user._id)}`).emit("notification:read", {
+        type: "support",
+        threadId: String(thread._id),
+      });
+    }
   }
 
   res.json({ thread: serializeSupportThread(thread) });

@@ -158,3 +158,97 @@ test("AuthPage rejects backslash open redirects and AuthContext clears user id o
   const authCtxSrc = fs.readFileSync(path.join(rootDir, "frontend/src/contexts/AuthContext.jsx"), "utf8");
   assert.ok(authCtxSrc.includes('localStorage.removeItem("ls_current_user_id")'));
 });
+
+test("PasswordSettings requires valid new password before enabling or sending OTP", () => {
+  const dashSrc = fs.readFileSync(path.join(rootDir, "frontend/src/pages/DashboardPage.jsx"), "utf8");
+  assert.ok(dashSrc.includes("const isPasswordReady = newPassword.trim().length >= minChars"));
+  assert.ok(dashSrc.includes("disabled={sendingOtp || resendSeconds > 0 || !isPasswordReady}"));
+  assert.ok(dashSrc.includes('api.post("/users/me/password/send-otp", { newPassword })'));
+
+  const userCtrlSrc = fs.readFileSync(path.join(rootDir, "server/controllers/userController.js"), "utf8");
+  assert.ok(userCtrlSrc.includes("before requesting an OTP."));
+});
+
+test("orders show seller and buyer details, admins get no order/booking notifications or sidebar dots, and read messages clear notifications", () => {
+  const dashSrc = fs.readFileSync(path.join(rootDir, "frontend/src/pages/DashboardPage.jsx"), "utf8");
+  assert.ok(dashSrc.includes('data-testid="order-buyer-details"'));
+  assert.ok(dashSrc.includes('data-testid="order-seller-details"'));
+  assert.ok(dashSrc.includes('id === "orders" && user.role !== "admin" && incompleteOrdersCount > 0'));
+  assert.ok(dashSrc.includes('id === "bookings" && user.role !== "admin" && incompleteBookingsCount > 0'));
+  assert.ok(dashSrc.includes('socket.on("notification:read"'));
+
+  const orderCtrlSrc = fs.readFileSync(path.join(rootDir, "server/controllers/orderController.js"), "utf8");
+  assert.ok(orderCtrlSrc.includes("ORDER_POPULATE"));
+  assert.ok(orderCtrlSrc.includes("notifyNonAdminOrder"));
+  assert.ok(orderCtrlSrc.includes('recipientUser.role === "admin"'));
+
+  const bookingCtrlSrc = fs.readFileSync(path.join(rootDir, "server/controllers/bookingController.js"), "utf8");
+  assert.ok(bookingCtrlSrc.includes("notifyNonAdminBooking"));
+  assert.ok(bookingCtrlSrc.includes('recipientUser.role === "admin"'));
+
+  const notifCtrlSrc = fs.readFileSync(path.join(rootDir, "server/controllers/notificationController.js"), "utf8");
+  assert.ok(notifCtrlSrc.includes('filter.type = { $nin: ["order", "booking"] }'));
+
+  const navbarSrc = fs.readFileSync(path.join(rootDir, "frontend/src/components/Navbar.jsx"), "utf8");
+  assert.ok(navbarSrc.includes('!(user?.role === "admin" && ["order", "booking"].includes(n.type))'));
+  assert.ok(navbarSrc.includes('socket.on("notification:read"'));
+
+  const notifPageSrc = fs.readFileSync(path.join(rootDir, "frontend/src/pages/NotificationsPage.jsx"), "utf8");
+  assert.ok(notifPageSrc.includes('!(user?.role === "admin" && ["order", "booking"].includes(item.type))'));
+
+  const chatCtrlSrc = fs.readFileSync(path.join(rootDir, "server/controllers/chatController.js"), "utf8");
+  assert.ok(chatCtrlSrc.includes("clearUnreadMessageNotifications"));
+  assert.equal((chatCtrlSrc.match(/await clearUnreadMessageNotifications\(/g) || []).length, 2);
+
+  const msgCtrlSrc = fs.readFileSync(path.join(rootDir, "server/controllers/messageController.js"), "utf8");
+  assert.ok(msgCtrlSrc.includes("notification:read"));
+
+  const socketSrc = fs.readFileSync(path.join(rootDir, "server/sockets/chatSocket.js"), "utf8");
+  assert.ok(socketSrc.includes("Notification.updateMany"));
+  assert.ok(socketSrc.includes('emit("notification:read"'));
+});
+
+test("shared phoneUtils and BangladeshPhoneInput enforce +88 prefix with exactly 11 digits across forms", async () => {
+  const { extractLocalPhoneDigits, formatBdPhone, isValidBdPhone } = await import("../shared/phoneUtils.js");
+
+  assert.equal(extractLocalPhoneDigits("01712345678"), "01712345678");
+  assert.equal(extractLocalPhoneDigits("+8801712345678"), "01712345678");
+  assert.equal(extractLocalPhoneDigits("880 1712-345678"), "01712345678");
+  assert.equal(extractLocalPhoneDigits("017123456789999"), "01712345678");
+  assert.equal(formatBdPhone("01712345678"), "+8801712345678");
+  assert.equal(formatBdPhone("+8801712345678"), "+8801712345678");
+  assert.equal(formatBdPhone(""), "");
+  assert.equal(isValidBdPhone("01712345678"), true);
+  assert.equal(isValidBdPhone("+8801712345678"), true);
+  assert.equal(isValidBdPhone("0171234567"), false);
+  assert.equal(isValidBdPhone(""), false);
+
+  for (const rel of [
+    "frontend/src/pages/AuthPage.jsx",
+    "frontend/src/pages/DashboardPage.jsx",
+    "frontend/src/pages/CartPage.jsx",
+    "frontend/src/components/admin/AdminTeamSection.jsx",
+    "frontend/src/pages/AdminInspectPage.jsx",
+  ]) {
+    const src = fs.readFileSync(path.join(rootDir, rel), "utf8");
+    assert.ok(src.includes("<BangladeshPhoneInput"), `${rel} must use BangladeshPhoneInput`);
+  }
+
+  const authRoutesSrc = fs.readFileSync(path.join(rootDir, "server/routes/authRoutes.js"), "utf8");
+  assert.ok(authRoutesSrc.includes("isValidBdPhone(val)"));
+});
+
+test("order delivery charge extracts populated owner/customer IDs and stays owner/admin only", () => {
+  const orderCtrlSrc = fs.readFileSync(path.join(rootDir, "server/controllers/orderController.js"), "utf8");
+  assert.ok(orderCtrlSrc.includes("function idOf(value)"));
+  assert.ok(orderCtrlSrc.includes("const ownerId = idOf(order.shop?.owner);"));
+  assert.ok(orderCtrlSrc.includes("idOf(order.customer) === String(user.id)"));
+  assert.equal(orderCtrlSrc.includes("String(order.shop.owner)"), false);
+  assert.ok(orderCtrlSrc.includes("const deliveryCharge = 0;"));
+
+  const routesSrc = fs.readFileSync(path.join(rootDir, "server/routes/resourceRoutes.js"), "utf8");
+  assert.ok(routesSrc.includes('orderRoutes.patch("/:id/delivery-charge", protect, authorize("owner", "admin"), updateOrderDeliveryCharge)'));
+
+  const dashSrc = fs.readFileSync(path.join(rootDir, "frontend/src/pages/DashboardPage.jsx"), "utf8");
+  assert.ok(dashSrc.includes('{(user.role === "owner" || user.role === "admin") &&'));
+});

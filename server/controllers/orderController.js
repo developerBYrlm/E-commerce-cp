@@ -2,16 +2,43 @@ import mongoose from "mongoose";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import Shop from "../models/Shop.js";
+import User from "../models/User.js";
 import Notification from "../models/Notification.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { canTransitionOrder } from "../utils/orderTransitions.js";
 import { createBkashPayment, isBkashConfigured } from "../utils/bkash.js";
 import { releaseUnpaidBkashOrder } from "../utils/orderInventory.js";
 
+function idOf(value) {
+  if (!value) return "";
+  if (typeof value === "object" && value._id) return String(value._id);
+  return String(value);
+}
+
 async function canAccessOrder(order, user) {
-  if (user.role === "admin" || String(order.customer) === String(user.id)) return true;
+  if (user.role === "admin" || idOf(order.customer) === String(user.id)) return true;
   const shop = order.shop?.owner ? order.shop : await Shop.findById(order.shop).select("owner");
-  return user.role === "owner" && String(shop?.owner) === String(user.id);
+  return user.role === "owner" && idOf(shop?.owner) === String(user.id);
+}
+
+const ORDER_POPULATE = [
+  {
+    path: "shop",
+    select: "name slug phone phoneSecondary email ownerName area subDistrict district address extendedAddress owner",
+    populate: { path: "owner", select: "name uid email phone" },
+  },
+  { path: "customer", select: "name uid email phone district subDistrict area address" },
+  { path: "items.product" },
+];
+
+async function notifyNonAdminOrder(io, payload) {
+  const recipientId = idOf(payload?.recipient);
+  if (!recipientId) return null;
+  const recipientUser = await User.findById(recipientId).select("role").lean();
+  if (!recipientUser || recipientUser.role === "admin") return null;
+  const notification = await Notification.create({ ...payload, recipient: recipientId });
+  io?.to(`user:${recipientId}`).emit("notification:new", notification);
+  return notification;
 }
 
 export const listOrders = asyncHandler(async (req, res) => {
@@ -20,18 +47,14 @@ export const listOrders = asyncHandler(async (req, res) => {
     : { customer: req.user.id };
   const limit = req.user.role === "admin" ? Math.min(500, Number(req.query.limit) || 300) : Math.min(200, Number(req.query.limit) || 100);
   const items = await Order.find(filter)
-    .populate([
-      { path: "shop", select: "name slug phone area subDistrict district owner", populate: { path: "owner", select: "name uid email phone" } },
-      { path: "customer", select: "name uid email phone district subDistrict area" },
-      { path: "items.product" },
-    ])
+    .populate(ORDER_POPULATE)
     .sort({ createdAt: -1 })
     .limit(limit);
   res.json({ items });
 });
 
 export const getOrder = asyncHandler(async (req, res) => {
-  const item = await Order.findById(req.params.id).populate("shop customer items.product");
+  const item = await Order.findById(req.params.id).populate(ORDER_POPULATE);
   if (!item) return res.status(404).json({ message: "Order not found" });
   if (!(await canAccessOrder(item, req.user))) return res.status(403).json({ message: "You cannot access this order" });
   res.json({ item });
@@ -71,14 +94,13 @@ export const updateOrder = asyncHandler(async (req, res) => {
     const shortId = String(item._id).slice(-6).toUpperCase();
     const recipientId = req.user.role === "customer" ? item.shop?.owner : item.customer;
     if (recipientId) {
-      const notification = await Notification.create({
+      await notifyNonAdminOrder(req.app.get("io"), {
         recipient: recipientId,
         type: "order",
         title: `Order #${shortId} ${nextStatus}`,
         body: `Order status updated to ${nextStatus}.`,
         resource: item._id,
       });
-      req.app.get("io")?.to(`user:${String(recipientId)}`).emit("notification:new", notification);
     }
   } catch (err) {
     console.error("Failed to create order status notification:", err);
@@ -166,9 +188,14 @@ export const createOrder = asyncHandler(async (req, res) => {
       throw error;
     }
   }
-  if (shop) {
-    const notification = await Notification.create({ recipient: shop.owner, type: "order", title: "New order", body: `Order total BDT ${order.subtotal.toFixed(2)}`, resource: order._id });
-    req.app.get("io")?.to(`user:${shop.owner}`).emit("notification:new", notification);
+  if (shop?.owner) {
+    await notifyNonAdminOrder(req.app.get("io"), {
+      recipient: shop.owner,
+      type: "order",
+      title: "New order",
+      body: `Order total BDT ${order.subtotal.toFixed(2)}`,
+      resource: order._id,
+    });
   }
   res.status(201).json({ item: order, message: "Order placed" });
 });
@@ -179,11 +206,11 @@ export function canModifyOrderDeliveryCharge(order) {
 }
 
 export const updateOrderDeliveryCharge = asyncHandler(async (req, res) => {
-  const order = await Order.findById(req.params.id).populate("shop customer items.product");
+  const order = await Order.findById(req.params.id).populate(ORDER_POPULATE);
   if (!order) return res.status(404).json({ message: "Order not found" });
 
-  const ownerId = order.shop?.owner ? String(order.shop.owner) : "";
-  const isOwnerOrAdmin = req.user.role === "admin" || (req.user.role === "owner" && ownerId === String(req.user.id));
+  const ownerId = idOf(order.shop?.owner);
+  const isOwnerOrAdmin = req.user.role === "admin" || (req.user.role === "owner" && Boolean(ownerId) && ownerId === String(req.user.id));
   if (!isOwnerOrAdmin) {
     return res.status(403).json({ message: "Only the shop owner or admin can set or update delivery charges" });
   }
@@ -211,17 +238,16 @@ export const updateOrderDeliveryCharge = asyncHandler(async (req, res) => {
   await order.save();
 
   const shortId = String(order._id).slice(-6).toUpperCase();
-  const customerId = order.customer?._id || order.customer;
+  const customerId = idOf(order.customer);
   if (customerId) {
     const remarkPart = cleanRemark ? ` · Note: ${cleanRemark}` : "";
-    const notification = await Notification.create({
+    await notifyNonAdminOrder(req.app.get("io"), {
       recipient: customerId,
       type: "order",
       title: `Delivery charge updated (#${shortId})`,
       body: `Delivery fee BDT ${cleanCharge.toFixed(0)} added (Total BDT ${nextTotal.toFixed(0)})${remarkPart}`,
       resource: order._id,
     });
-    req.app.get("io")?.to(`user:${customerId}`).emit("notification:new", notification);
   }
 
   res.json({

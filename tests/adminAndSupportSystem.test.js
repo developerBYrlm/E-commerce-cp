@@ -637,7 +637,7 @@ test("admin inspect page, owner checkout, and controllers wire subscription pack
 
   const dashSrc = fs.readFileSync(path.join(rootDir, "frontend/src/pages/DashboardPage.jsx"), "utf8");
   assert.ok(dashSrc.includes("paymentMethod: mfsProvider"));
-  assert.ok(dashSrc.includes("paymentNumber: mfsNumber"));
+  assert.ok(dashSrc.includes("paymentNumber: formatBdPhone(mfsNumber)"));
 
   const inspectSrc = fs.readFileSync(path.join(rootDir, "frontend/src/pages/AdminInspectPage.jsx"), "utf8");
   assert.ok(inspectSrc.includes('data-testid="owner-subscription-history"'));

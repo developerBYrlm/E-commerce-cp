@@ -39,7 +39,16 @@ export const listMessages = asyncHandler(async (req, res) => {
     { sender: req.user.id, recipient: otherId },
     { sender: otherId, recipient: req.user.id },
   ] };
+  const unreadIds = await Message.find({ sender: otherId, recipient: req.user.id, seenAt: null }).distinct("_id");
   await Message.updateMany({ sender: otherId, recipient: req.user.id, seenAt: null }, { $set: { seenAt: new Date() } });
+  const allThreadMsgIds = await Message.find({ sender: otherId, recipient: req.user.id }).distinct("_id");
+  const notifUpdate = await Notification.updateMany(
+    { recipient: req.user.id, type: "message", readAt: null, resource: { $in: [...unreadIds, ...allThreadMsgIds] } },
+    { $set: { readAt: new Date() } }
+  );
+  if (notifUpdate.modifiedCount > 0) {
+    req.app.get("io")?.to(`user:${req.user.id}`).emit("notification:read", { type: "message", otherId: String(otherId) });
+  }
   const items = await Message.find(conversationFilter).sort({ createdAt: -1 }).limit(200);
   items.reverse();
   res.json({ items });

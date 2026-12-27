@@ -86,6 +86,8 @@ import { BrandMark } from "../components/BrandLogo";
 import ThreeDVisitingCardModal from "../components/3d/ThreeDVisitingCardModal";
 import { formatCountdown, useCountdown } from "../utils/countdown";
 import MessagesPage from "./MessagesPage";
+import BangladeshPhoneInput from "../components/BangladeshPhoneInput";
+import { formatBdPhone, isValidBdPhone } from "../../../shared/phoneUtils.js";
 import { PRODUCT_KEYWORDS, SERVICE_KEYWORDS } from "../../../shared/catalogOptions.js";
 
 async function uploadFileToBackend(file, folder = "owners") {
@@ -180,6 +182,16 @@ export default function DashboardPage({ initialTab = "overview" }) {
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, { withCredentials: true });
 
     socket.on("notification:new", (notification) => {
+      if (user.role === "admin" && ["order", "booking"].includes(notification?.type)) {
+        if (notification?.type === "order") {
+          queryClient.invalidateQueries({ queryKey: ["/orders"] });
+          queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
+        } else if (notification?.type === "booking") {
+          queryClient.invalidateQueries({ queryKey: ["/bookings"] });
+          queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
+        }
+        return;
+      }
       if (notification?.type === "order") {
         queryClient.invalidateQueries({ queryKey: ["/orders"] });
         queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
@@ -187,6 +199,10 @@ export default function DashboardPage({ initialTab = "overview" }) {
         queryClient.invalidateQueries({ queryKey: ["/bookings"] });
         queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
       }
+      queryClient.invalidateQueries({ queryKey: ["/notifications"] });
+    });
+
+    socket.on("notification:read", () => {
       queryClient.invalidateQueries({ queryKey: ["/notifications"] });
     });
 
@@ -433,7 +449,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
                     </span>
                   </span>
                 );
-              } else if (id === "orders" && incompleteOrdersCount > 0) {
+              } else if (id === "orders" && user.role !== "admin" && incompleteOrdersCount > 0) {
                 compactCount = incompleteOrdersCount;
                 badge = (
                   <span className="ml-auto hidden items-center gap-1.5 shrink-0 md:flex">
@@ -443,7 +459,7 @@ export default function DashboardPage({ initialTab = "overview" }) {
                     </span>
                   </span>
                 );
-              } else if (id === "bookings" && incompleteBookingsCount > 0) {
+              } else if (id === "bookings" && user.role !== "admin" && incompleteBookingsCount > 0) {
                 compactCount = incompleteBookingsCount;
                 badge = (
                   <span className="ml-auto hidden items-center gap-1.5 shrink-0 md:flex">
@@ -1676,8 +1692,14 @@ function ShopCreateForm({ user, onEditProfileLocation, onShopCreated }) {
       {/* Details */}
       <div className="mt-4 sm:mt-5 grid gap-3 sm:grid-cols-2">
         <Field name="name" label="Business / Shop Name" required />
-        <Field name="phone" label="Primary Phone Number" required />
-        <Field name="phoneSecondary" label="Secondary Phone (Optional)" />
+        <label className="form-control min-w-0 gap-1.5 sm:gap-2">
+          <span className="text-xs font-semibold text-forest">Primary Phone Number</span>
+          <BangladeshPhoneInput name="phone" required className="bg-cream" />
+        </label>
+        <label className="form-control min-w-0 gap-1.5 sm:gap-2">
+          <span className="text-xs font-semibold text-forest">Secondary Phone (Optional)</span>
+          <BangladeshPhoneInput name="phoneSecondary" className="bg-cream" />
+        </label>
         <Field name="email" label="Business Contact Email" type="email" />
         <label className="form-control min-w-0 gap-1.5 sm:gap-2 sm:col-span-2">
           <span className="text-xs font-semibold text-forest">Business Description</span>
@@ -1812,8 +1834,14 @@ function ShopEditForm({ shop, user, onEditProfileLocation, onDone }) {
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Field name="name" label="Business name" defaultValue={shop.name} required />
-        <Field name="phone" label="Primary phone" defaultValue={shop.phone} required />
-        <Field name="phoneSecondary" label="Secondary phone" defaultValue={shop.phoneSecondary} />
+        <label className="form-control min-w-0 gap-1.5 sm:gap-2">
+          <span className="text-xs font-semibold text-forest">Primary phone</span>
+          <BangladeshPhoneInput name="phone" defaultValue={shop.phone || ""} required className="bg-cream" />
+        </label>
+        <label className="form-control min-w-0 gap-1.5 sm:gap-2">
+          <span className="text-xs font-semibold text-forest">Secondary phone</span>
+          <BangladeshPhoneInput name="phoneSecondary" defaultValue={shop.phoneSecondary || ""} className="bg-cream" />
+        </label>
         <Field name="email" label="Business email" type="email" defaultValue={shop.email} />
         <label className="form-control gap-2">
           <span className="text-xs font-semibold text-forest">Shop Type</span>
@@ -2509,8 +2537,8 @@ function Overview({ user, stats, shops, products, services, orders, bookings, in
         ["Under Review", stats.data?.pendingApprovals ?? "—", ShieldCheck, "approvals", stats.data?.pendingApprovals || 0],
         ["Drift List (14d)", stats.data?.driftUsers ?? "—", Trash2, "drift"],
         ["Support Desk Pending", stats.data?.pendingSupportThreads ?? 0, Headphones, "support-inbox", stats.data?.pendingSupportThreads || 0],
-        ["Total Orders", stats.data?.totalOrders ?? "—", ShoppingBag, "orders", incompleteOrdersCount],
-        ["Total Bookings", stats.data?.totalBookings ?? "—", CalendarDays, "bookings", incompleteBookingsCount],
+        ["Total Orders", stats.data?.totalOrders ?? "—", ShoppingBag, "orders"],
+        ["Total Bookings", stats.data?.totalBookings ?? "—", CalendarDays, "bookings"],
         ["Total Sales", stats.data?.totalSalesRevenue !== undefined ? formatCurrency(stats.data.totalSalesRevenue) : "—", CircleDollarSign, "owners"],
       ]
       : customer
@@ -3675,7 +3703,10 @@ function ProfileSettings({ user, updateProfile, ownerBannedAlerts = [] }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field name="name" label="Name" defaultValue={user.name} required />
           <Field name="email" label="Email" type="email" defaultValue={user.email} required />
-          <Field name="phone" label="Phone" defaultValue={user.phone} />
+          <label className="form-control min-w-0 gap-1.5 sm:gap-2">
+            <span className="text-xs font-semibold text-forest">Phone</span>
+            <BangladeshPhoneInput name="phone" defaultValue={user.phone || ""} className="bg-cream" />
+          </label>
         </div>
         {user.role === "owner" && (
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 sm:px-4 sm:py-3 text-xs text-emerald-950 flex items-start gap-2">
@@ -3785,12 +3816,21 @@ function PasswordSettings({ user }) {
   const [otpPenaltyLocked, setOtpPenaltyLocked] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
+  const minChars = 8;
+  const isPasswordReady = newPassword.trim().length >= minChars && newPassword.length <= 128;
+
   async function handleSendOtp() {
     if (sendingOtp || resendSeconds > 0) return;
+    if (!isPasswordReady) {
+      const msg = `Enter a new password (at least ${minChars} characters) before requesting an OTP.`;
+      setErrorMsg(msg);
+      toast.error(msg);
+      return;
+    }
     setErrorMsg("");
     setSendingOtp(true);
     try {
-      const { data } = await api.post("/users/me/password/send-otp");
+      const { data } = await api.post("/users/me/password/send-otp", { newPassword });
       setOtpSentInfo(data);
       setOtpValidSeconds(data.otpValidSeconds || 60);
       setResendSeconds(data.retryAfterSeconds || 60);
@@ -3811,6 +3851,10 @@ function PasswordSettings({ user }) {
 
   async function save(event) {
     event.preventDefault();
+    if (!isPasswordReady) {
+      toast.error(`Enter a new password (at least ${minChars} characters).`);
+      return;
+    }
     if (!otp.trim()) {
       toast.error("Please request and enter the OTP code sent to your email.");
       return;
@@ -3843,7 +3887,6 @@ function PasswordSettings({ user }) {
     }
   }
 
-  const minChars = 8;
   return (
     <form onSubmit={save} className="grid gap-3 rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm sm:grid-cols-2 dark:bg-slate-900">
       <div className="sm:col-span-2">
@@ -3867,8 +3910,12 @@ function PasswordSettings({ user }) {
             type={showNewPassword ? "text" : "password"}
             required
             minLength={minChars}
+            maxLength={128}
             value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
+            onChange={(e) => {
+              setNewPassword(e.target.value);
+              if (errorMsg) setErrorMsg("");
+            }}
             className="input input-bordered w-full rounded-xl bg-cream pr-11 text-sm dark:bg-slate-800"
           />
           <button
@@ -3880,6 +3927,13 @@ function PasswordSettings({ user }) {
             {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
           </button>
         </span>
+        {!isPasswordReady && (
+          <span className="text-[11px] text-slate-500">
+            {newPassword.length === 0
+              ? `Enter at least ${minChars} characters to enable Send OTP.`
+              : `${Math.max(1, minChars - newPassword.trim().length)} more character(s) needed to enable Send OTP.`}
+          </span>
+        )}
       </label>
 
       <div className="sm:col-span-2 flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -3909,8 +3963,9 @@ function PasswordSettings({ user }) {
         <button
           type="button"
           onClick={handleSendOtp}
-          disabled={sendingOtp || resendSeconds > 0}
-          className="btn rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+          disabled={sendingOtp || resendSeconds > 0 || !isPasswordReady}
+          title={!isPasswordReady ? `Enter at least ${minChars} characters in New password first` : undefined}
+          className="btn rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {sendingOtp
             ? "Sending OTP..."
@@ -3930,8 +3985,8 @@ function PasswordSettings({ user }) {
 
       <button
         type="submit"
-        disabled={updating || !otp.trim()}
-        className="btn rounded-xl border-0 bg-forest text-white sm:col-span-2"
+        disabled={updating || !otp.trim() || !isPasswordReady}
+        className="btn rounded-xl border-0 bg-forest text-white sm:col-span-2 disabled:cursor-not-allowed disabled:opacity-50"
       >
         {updating ? "Updating password..." : "Update password"}
       </button>
@@ -4624,6 +4679,22 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
             const actions = transitions(item);
             const customerObj = item.customer;
             const customerInitials = (customerObj?.name || "Customer").split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase();
+            const shopObj = item.shop || {};
+            const sellerOwnerObj = shopObj.owner && typeof shopObj.owner === "object" ? shopObj.owner : null;
+            const sellerOwnerId = sellerOwnerObj?._id || (typeof shopObj.owner === "string" ? shopObj.owner : null);
+            const sellerDisplayName = sellerOwnerObj?.name || shopObj.ownerName || shopObj.name || "Shop Owner";
+            const sellerInitials = (shopObj.name || sellerDisplayName || "S").split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase();
+            const sellerPhone = shopObj.phone || sellerOwnerObj?.phone || shopObj.phoneSecondary || "";
+            const sellerEmail = sellerOwnerObj?.email || shopObj.email || "";
+            const sellerStreet = typeof shopObj.address === "string" ? shopObj.address : shopObj.address?.street || "";
+            const sellerLocationStr = [
+              sellerStreet,
+              shopObj.extendedAddress,
+              shopObj.area,
+              shopObj.subDistrict,
+              shopObj.district,
+            ].filter(Boolean).join(", ") || "Not specified";
+            const currentUserId = String(user?._id || user?.id || "");
 
             const isOrder = type === "orders";
             const isDelivery = isOrder && item.fulfillment === "delivery";
@@ -4705,86 +4776,156 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
                   </div>
                 </div>
 
-                {/* Middle Section: Customer Details & Items Details */}
-                <div className="grid min-w-0 gap-3 sm:gap-4 py-3 sm:py-4 md:grid-cols-2">
-                  {/* Left Column: Customer Profile & Delivery Location */}
-                  <div className="min-w-0 overflow-hidden rounded-xl bg-slate-50/70 p-2.5 sm:p-3.5 border border-slate-100 space-y-2 sm:space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                        Customer Details (কাস্টমার তথ্য)
-                      </span>
-
-                      {/* INBOX ICON BUTTON NEXT TO CUSTOMER */}
-                      {customerObj?._id && (
-                        <Link
-                          to={`/messages?with=${customerObj._id}`}
-                          title={`Chat with ${customerObj.name || "customer"} in Inbox`}
-                          className="btn btn-xs shrink-0 rounded-xl border border-forest/30 bg-white text-forest hover:bg-forest hover:text-white flex items-center gap-1 shadow-2xs transition"
-                        >
-                          <Mail size={12} />
-                          <span>Inbox</span>
-                        </Link>
-                      )}
-                    </div>
-
-                    <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-                      <div className="grid h-9 w-9 sm:h-10 sm:w-10 shrink-0 place-items-center rounded-xl bg-forest text-xs sm:text-sm font-bold text-white">
-                        {customerInitials}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="font-bold text-forest text-sm truncate">{customerObj?.name || "Customer"}</p>
-                          {customerObj?.uid && (
-                            <span className="rounded bg-slate-200 px-1.5 py-0.2 font-mono text-[10px] font-bold text-slate-700">
-                              {customerObj.uid}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-slate-500 break-all sm:truncate">{customerObj?.email}</p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1 text-xs text-slate-600 pt-1 border-t border-slate-200/50">
-                      {deliveryContactPhone && (
-                        <p className="flex items-center gap-1.5 font-medium text-slate-800 break-all">
-                          <Phone size={12} className="shrink-0 text-forest" />
-                          <span>Contact: <strong>{deliveryContactPhone}</strong></span>
-                        </p>
-                      )}
-
-                      <p className="flex items-start gap-1.5 break-words">
-                        <MapPin size={12} className="text-forest mt-0.5 shrink-0" />
-                        <span className="min-w-0 break-words">
-                          <strong className="text-slate-800">
-                            {isOrder ? "Delivery Destination:" : "Customer Location:"}
-                          </strong>{" "}
-                          {deliveryAddressStr}
+                {/* Middle Section: Buyer & Seller Details + Items Details */}
+                <div className="space-y-3 sm:space-y-4 py-3 sm:py-4">
+                  <div className="grid min-w-0 gap-3 sm:gap-4 md:grid-cols-2">
+                    {/* Left Column: Buyer / Customer Profile & Delivery Location */}
+                    <div
+                      data-testid="order-buyer-details"
+                      className="min-w-0 overflow-hidden rounded-xl bg-slate-50/70 p-2.5 sm:p-3.5 border border-slate-100 space-y-2 sm:space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          Buyer / Customer Details (কাস্টমার তথ্য)
                         </span>
-                      </p>
 
-                      {isOrder && item.fulfillment === "delivery" && (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                          {isDeliveryPending ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
-                              <Clock size={10} /> Delivery Charge Pending (শপ ওনার নির্ধারণ করবেন)
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/80 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
-                              🚚 Delivery Charge: {deliveryFee === 0 ? "Free" : formatCurrency(deliveryFee)}
-                            </span>
+                        {customerObj?._id && String(customerObj._id) !== currentUserId && (
+                          <Link
+                            to={`/messages?with=${customerObj._id}`}
+                            title={`Chat with ${customerObj.name || "customer"} in Inbox`}
+                            className="btn btn-xs shrink-0 rounded-xl border border-forest/30 bg-white text-forest hover:bg-forest hover:text-white flex items-center gap-1 shadow-2xs transition"
+                          >
+                            <Mail size={12} />
+                            <span>Inbox</span>
+                          </Link>
+                        )}
+                      </div>
+
+                      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                        <div className="grid h-9 w-9 sm:h-10 sm:w-10 shrink-0 place-items-center rounded-xl bg-forest text-xs sm:text-sm font-bold text-white">
+                          {customerInitials}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-bold text-forest text-sm truncate">{customerObj?.name || "Customer"}</p>
+                            {customerObj?.uid && (
+                              <span className="rounded bg-slate-200 px-1.5 py-0.2 font-mono text-[10px] font-bold text-slate-700">
+                                {customerObj.uid}
+                              </span>
+                            )}
+                          </div>
+                          {customerObj?.email && (
+                            <p className="text-xs text-slate-500 break-all sm:truncate">{customerObj.email}</p>
                           )}
                         </div>
-                      )}
+                      </div>
 
-                      {!isOrder && (
-                        <p className="text-[11px] text-amber-700 italic pt-1">
-                          ℹ️ No delivery charge for services · Communicate location & details directly via Inbox.
+                      <div className="space-y-1 text-xs text-slate-600 pt-1 border-t border-slate-200/50">
+                        {deliveryContactPhone && (
+                          <p className="flex items-center gap-1.5 font-medium text-slate-800 break-all">
+                            <Phone size={12} className="shrink-0 text-forest" />
+                            <span>Contact: <strong>{deliveryContactPhone}</strong></span>
+                          </p>
+                        )}
+
+                        <p className="flex items-start gap-1.5 break-words">
+                          <MapPin size={12} className="text-forest mt-0.5 shrink-0" />
+                          <span className="min-w-0 break-words">
+                            <strong className="text-slate-800">
+                              {isOrder ? "Delivery Destination:" : "Customer Location:"}
+                            </strong>{" "}
+                            {deliveryAddressStr}
+                          </span>
                         </p>
-                      )}
+
+                        {isOrder && item.fulfillment === "delivery" && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            {isDeliveryPending ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
+                                <Clock size={10} /> Delivery Charge Pending (শপ ওনার নির্ধারণ করবেন)
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/80 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                                🚚 Delivery Charge: {deliveryFee === 0 ? "Free" : formatCurrency(deliveryFee)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {!isOrder && (
+                          <p className="text-[11px] text-amber-700 italic pt-1">
+                            ℹ️ No delivery charge for services · Communicate location & details directly via Inbox.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Right Column: Seller / Shop Owner Profile & Location */}
+                    <div
+                      data-testid="order-seller-details"
+                      className="min-w-0 overflow-hidden rounded-xl bg-emerald-50/45 p-2.5 sm:p-3.5 border border-emerald-100 space-y-2 sm:space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-800/75">
+                          Seller Details (সেলার / দোকানের তথ্য)
+                        </span>
+
+                        {sellerOwnerId && String(sellerOwnerId) !== currentUserId && (
+                          <Link
+                            to={`/messages?with=${sellerOwnerId}`}
+                            title={`Chat with ${sellerDisplayName} in Inbox`}
+                            className="btn btn-xs shrink-0 rounded-xl border border-emerald-600/30 bg-white text-emerald-800 hover:bg-forest hover:text-white flex items-center gap-1 shadow-2xs transition"
+                          >
+                            <Mail size={12} />
+                            <span>Inbox</span>
+                          </Link>
+                        )}
+                      </div>
+
+                      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                        <div className="grid h-9 w-9 sm:h-10 sm:w-10 shrink-0 place-items-center rounded-xl bg-emerald-700 text-xs sm:text-sm font-bold text-white">
+                          {sellerInitials}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-bold text-forest text-sm truncate">
+                              {shopObj.name || (isOrder ? "Product Shop" : "Service Shop")}
+                            </p>
+                            {sellerOwnerObj?.uid && (
+                              <span className="rounded bg-emerald-100 px-1.5 py-0.2 font-mono text-[10px] font-bold text-emerald-900">
+                                {sellerOwnerObj.uid}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-medium text-slate-600 truncate">
+                            Owner: <strong className="text-slate-800">{sellerDisplayName}</strong>
+                          </p>
+                          {sellerEmail && (
+                            <p className="text-xs text-slate-500 break-all sm:truncate">{sellerEmail}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 text-xs text-slate-600 pt-1 border-t border-emerald-200/50">
+                        {sellerPhone && (
+                          <p className="flex items-center gap-1.5 font-medium text-slate-800 break-all">
+                            <Phone size={12} className="shrink-0 text-emerald-700" />
+                            <span>Contact: <strong>{sellerPhone}</strong></span>
+                          </p>
+                        )}
+
+                        <p className="flex items-start gap-1.5 break-words">
+                          <MapPin size={12} className="text-emerald-700 mt-0.5 shrink-0" />
+                          <span className="min-w-0 break-words">
+                            <strong className="text-slate-800">Shop Address:</strong>{" "}
+                            {sellerLocationStr}
+                          </span>
+                        </p>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Right Column: Ordered Items or Service Booked */}
+                  {/* Full-width Box: Ordered Items or Service Booked */}
                   <div className="min-w-0 overflow-hidden rounded-xl bg-slate-50/70 p-2.5 sm:p-3.5 border border-slate-100 space-y-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
                       {isOrder ? "Products Ordered (অর্ডারকৃত পণ্য)" : "Service Appointment (বুকিং সেবা)"}
@@ -4890,25 +5031,74 @@ function DataList({ title, query, type, user, onUpdate, onRefund, onReconcileRef
                                     </div>
 
                                     <div>
-                                      <label className="block text-[10px] font-bold text-amber-900 mb-1">
-                                        Remark / Reason (যদি চার্জ বেশি হয় বা বিশেষ কারণ থাকে লিখে দিন):
-                                      </label>
+                                      <div className="mb-1 flex items-center justify-between gap-2">
+                                        <label className="block text-[10px] font-bold text-amber-900">
+                                          Remark / Reason (যদি চার্জ বেশি হয় বা বিশেষ কারণ থাকে লিখে দিন — একাধিক সিলেক্ট করা যাবে):
+                                        </label>
+                                        {deliveryRemarkInput.trim() && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setDeliveryRemarkInput("")}
+                                            className="shrink-0 text-[10px] font-bold text-rose-600 hover:underline"
+                                          >
+                                            Clear
+                                          </button>
+                                        )}
+                                      </div>
                                       <div className="flex flex-wrap gap-1 mb-1.5">
                                         {[
                                           "দূরত্ব বেশি (Long distance)",
                                           "ভারী/বড় পণ্য (Heavy/oversized item)",
                                           "বিশেষ সেফটি প্যাকেজিং",
                                           "ফ্রি ডেলিভারি অফার",
-                                        ].map((quickRemark) => (
-                                          <button
-                                            key={quickRemark}
-                                            type="button"
-                                            onClick={() => setDeliveryRemarkInput(quickRemark)}
-                                            className="rounded-md bg-white/90 px-2 py-0.5 text-[10px] font-medium text-slate-700 border border-amber-200/80 hover:bg-amber-100"
-                                          >
-                                            + {quickRemark}
-                                          </button>
-                                        ))}
+                                          "ভঙ্গুর পণ্য (Fragile handling)",
+                                          "দ্রুত / Same-day ডেলিভারি",
+                                          "ঢাকার বাইরে / দূরবর্তী এলাকা",
+                                          "একাধিক পার্সেল / বেশি পরিমাণ পণ্য",
+                                          "বৃষ্টি বা খারাপ আবহাওয়া",
+                                          "কুরিয়ার ফিক্সড চার্জ",
+                                        ].map((quickRemark) => {
+                                          const parts = deliveryRemarkInput
+                                            .split(/,\s*|\n+/)
+                                            .map((p) => p.trim())
+                                            .filter(Boolean);
+                                          const isSelected = parts.includes(quickRemark);
+                                          return (
+                                            <button
+                                              key={quickRemark}
+                                              type="button"
+                                              onClick={() => {
+                                                setDeliveryRemarkInput((prev) => {
+                                                  const currentParts = String(prev || "")
+                                                    .split(/,\s*|\n+/)
+                                                    .map((p) => p.trim())
+                                                    .filter(Boolean);
+                                                  if (currentParts.includes(quickRemark)) {
+                                                    return currentParts
+                                                      .filter((p) => p !== quickRemark)
+                                                      .join(", ");
+                                                  }
+                                                  const joined = currentParts.length
+                                                    ? `${currentParts.join(", ")}, ${quickRemark}`
+                                                    : quickRemark;
+                                                  if (joined.length > 400) {
+                                                    toast.error("Maximum 400 characters allowed for remark");
+                                                    return prev;
+                                                  }
+                                                  return joined;
+                                                });
+                                              }}
+                                              className={`rounded-md px-2 py-0.5 text-[10px] font-medium border transition ${
+                                                isSelected
+                                                  ? "bg-forest text-white border-forest shadow-2xs"
+                                                  : "bg-white/90 text-slate-700 border-amber-200/80 hover:bg-amber-100"
+                                              }`}
+                                            >
+                                              {isSelected ? "✓ " : "+ "}
+                                              {quickRemark}
+                                            </button>
+                                          );
+                                        })}
                                       </div>
                                       <textarea
                                         rows={2}
@@ -5351,13 +5541,13 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       return;
     }
     setCheckoutPlan(plan);
-    setMfsNumber(user?.phone || "");
+    setMfsNumber(formatBdPhone(user?.phone || ""));
     setTrxId("");
   };
 
   const handleConfirmPayment = () => {
-    if (!mfsNumber || mfsNumber.length < 11) {
-      toast.error("অনুগ্রহ করে একটি সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন");
+    if (!isValidBdPhone(mfsNumber)) {
+      toast.error("অনুগ্রহ করে +88 এর পর সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন");
       return;
     }
     setIsPaying(true);
@@ -5370,7 +5560,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
           billingCycle,
           amount,
           paymentMethod: mfsProvider,
-          paymentNumber: mfsNumber,
+          paymentNumber: formatBdPhone(mfsNumber),
           transactionId: trxId.trim(),
         });
         setCurrentPlanId(checkoutPlan.id);
@@ -5519,14 +5709,14 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       shopId: shops[0]?._id,
       totalAmount: totalCost,
     });
-    setMfsNumber(user?.phone || "");
+    setMfsNumber(formatBdPhone(user?.phone || ""));
     setTrxId("");
   };
 
   const handleConfirmCampaignPayment = () => {
     if (!checkoutCampaign) return;
-    if (!mfsNumber || mfsNumber.length < 11) {
-      toast.error("অনুগ্রহ করে একটি সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন");
+    if (!isValidBdPhone(mfsNumber)) {
+      toast.error("অনুগ্রহ করে +88 এর পর সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন");
       return;
     }
     setIsPaying(true);
@@ -5548,7 +5738,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
           shopId: checkoutCampaign.shopId,
           paymentAmount: checkoutCampaign.totalAmount,
           paymentMethod: mfsProvider,
-          paymentNumber: mfsNumber,
+          paymentNumber: formatBdPhone(mfsNumber),
           transactionId: trxId.trim(),
         });
 
@@ -6738,22 +6928,23 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                 আপনার {mfsProvider === "bkash" ? "বিকাশ" : mfsProvider === "nagad" ? "নগদ" : "রকেট"} নম্বর *
               </label>
-              <div className="relative mt-1">
-                <input
-                  type="text"
-                  maxLength={14}
+              <div className="mt-1">
+                <BangladeshPhoneInput
                   value={mfsNumber}
-                  onChange={(e) => setMfsNumber(e.target.value.replace(/\D/g, ""))}
+                  onChange={setMfsNumber}
+                  required
                   placeholder="017XXXXXXXX"
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold tracking-wider focus:border-forest focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="rounded-2xl"
+                  rightSlot={
+                    <button
+                      type="button"
+                      onClick={() => setMfsNumber("+8801712345678")}
+                      className="text-[10px] font-bold text-forest underline dark:text-emerald-400"
+                    >
+                      Use Demo
+                    </button>
+                  }
                 />
-                <button
-                  type="button"
-                  onClick={() => setMfsNumber("01712345678")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-forest underline dark:text-emerald-400"
-                >
-                  Use Demo
-                </button>
               </div>
             </div>
 

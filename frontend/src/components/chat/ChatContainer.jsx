@@ -199,6 +199,7 @@ export default function ChatContainer({ embedded = false }) {
     try {
       await api.patch(`/chat/conversations/${convId}/read`);
       queryClient.invalidateQueries({ queryKey: ["/chat/inbox"] });
+      queryClient.invalidateQueries({ queryKey: ["/notifications"] });
       if (currentParticipant?._id) {
         emitMarkRead(convId, currentParticipant._id);
       }

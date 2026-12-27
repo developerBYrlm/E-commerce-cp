@@ -1,8 +1,18 @@
 import Booking from "../models/Booking.js";
 import Service from "../models/Service.js";
 import Shop from "../models/Shop.js";
+import User from "../models/User.js";
 import Notification from "../models/Notification.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+
+async function notifyNonAdminBooking(io, payload) {
+  if (!payload?.recipient) return null;
+  const recipientUser = await User.findById(payload.recipient).select("role").lean();
+  if (!recipientUser || recipientUser.role === "admin") return null;
+  const notification = await Notification.create(payload);
+  io?.to(`user:${String(payload.recipient)}`).emit("notification:new", notification);
+  return notification;
+}
 
 export const listBookings = asyncHandler(async (req, res) => {
   const filter = req.user.role === "admin" ? {} : req.user.role === "owner"
@@ -11,8 +21,8 @@ export const listBookings = asyncHandler(async (req, res) => {
   const limit = req.user.role === "admin" ? Math.min(500, Number(req.query.limit) || 300) : Math.min(200, Number(req.query.limit) || 100);
   const items = await Booking.find(filter)
     .populate([
-      { path: "customer", select: "name uid email phone district subDistrict area" },
-      { path: "shop", select: "name slug phone area subDistrict district owner", populate: { path: "owner", select: "name uid email phone" } },
+      { path: "customer", select: "name uid email phone district subDistrict area address" },
+      { path: "shop", select: "name slug phone phoneSecondary email ownerName area subDistrict district address extendedAddress owner", populate: { path: "owner", select: "name uid email phone" } },
       { path: "service", select: "name price images" },
     ])
     .limit(limit);
@@ -51,16 +61,23 @@ export const createBooking = asyncHandler(async (req, res) => {
   const item = await Booking.create({ customer: req.user.id, shop: service.shop, service: service.id, scheduledAt, notes: req.body.notes, price: service.price });
   await Service.updateOne({ _id: service._id }, { $inc: { bookingCount: 1 } });
   const shop = await Shop.findById(service.shop).select("owner");
-  const notification = await Notification.create({ recipient: shop.owner, type: "booking", title: "New booking request", body: service.name, resource: item._id });
-  req.app.get("io")?.to(`user:${shop.owner}`).emit("notification:new", notification);
+  if (shop?.owner) {
+    await notifyNonAdminBooking(req.app.get("io"), {
+      recipient: shop.owner,
+      type: "booking",
+      title: "New booking request",
+      body: service.name,
+      resource: item._id,
+    });
+  }
   res.status(201).json({ item });
 });
 
 export const updateBooking = asyncHandler(async (req, res) => {
   const booking = await Booking.findById(req.params.id).populate("shop");
   if (!booking) return res.status(404).json({ message: "Booking not found" });
-  const isOwner = String(booking.shop.owner) === String(req.user.id);
-  const isCustomer = String(booking.customer) === String(req.user.id);
+  const isOwner = String(booking.shop?.owner?._id || booking.shop?.owner || "") === String(req.user.id);
+  const isCustomer = String(booking.customer?._id || booking.customer || "") === String(req.user.id);
   if (req.user.role !== "admin" && !isOwner && !isCustomer) return res.status(403).json({ message: "You cannot update this booking" });
 
   const updateFields = {};
@@ -100,14 +117,13 @@ export const updateBooking = asyncHandler(async (req, res) => {
     if (recipientId) {
       const statusText = updateFields.status ? `Booking ${updateFields.status}` : "Booking updated";
       const priceText = updateFields.price !== undefined ? `Updated price BDT ${Number(updateFields.price).toFixed(0)}` : "";
-      const notification = await Notification.create({
+      await notifyNonAdminBooking(req.app.get("io"), {
         recipient: recipientId,
         type: "booking",
         title: `${statusText}: ${changed.service?.name || "Service"}`,
         body: priceText || `Booking status is now ${changed.status}.`,
         resource: changed._id,
       });
-      req.app.get("io")?.to(`user:${String(recipientId)}`).emit("notification:new", notification);
     }
   } catch (err) {
     console.error("Failed to create booking status notification:", err);

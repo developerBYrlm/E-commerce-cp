@@ -38,6 +38,7 @@ import { getImageUrl } from "../utils/imageUrl";
 import { VerifiedBadge } from "../utils/verification";
 import { printBookingVoucher, printOrderInvoice } from "../utils/printDocument";
 import AdminResourceInspectorModal from "../components/admin/AdminResourceInspectorModal";
+import BangladeshPhoneInput from "../components/BangladeshPhoneInput";
 
 const STATUS_BADGE = {
   active: "bg-emerald-100 text-emerald-800 border-emerald-200",
@@ -773,11 +774,11 @@ export default function AdminInspectPage() {
                 </label>
                 <label className="form-control gap-1">
                   <span className="text-xs font-bold text-slate-600">Phone (Unique)</span>
-                  <input
-                    type="text"
+                  <BangladeshPhoneInput
+                    size="sm"
                     value={bioForm.phone || ""}
-                    onChange={(e) => setBioForm((v) => ({ ...v, phone: e.target.value }))}
-                    className="input input-sm input-bordered rounded-xl"
+                    onChange={(val) => setBioForm((v) => ({ ...v, phone: val }))}
+                    placeholder="01XXXXXXXXX"
                   />
                 </label>
                 {normalizedRole === "owner" && (
@@ -1210,7 +1211,12 @@ export default function AdminInspectPage() {
               <h3 className="text-sm font-extrabold text-forest">Edit Shop</h3>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
                 <input className="input input-sm input-bordered rounded-xl bg-white" placeholder="Shop Name" value={editingResource.values.name} onChange={(e) => setEditingResource((r) => ({ ...r, values: { ...r.values, name: e.target.value } }))} required />
-                <input className="input input-sm input-bordered rounded-xl bg-white" placeholder="Phone" value={editingResource.values.phone} onChange={(e) => setEditingResource((r) => ({ ...r, values: { ...r.values, phone: e.target.value } }))} />
+                <BangladeshPhoneInput
+                  size="sm"
+                  value={editingResource.values.phone || ""}
+                  onChange={(val) => setEditingResource((r) => ({ ...r, values: { ...r.values, phone: val } }))}
+                  placeholder="01XXXXXXXXX"
+                />
                 <input className="input input-sm input-bordered rounded-xl bg-white" placeholder="Email" value={editingResource.values.email} onChange={(e) => setEditingResource((r) => ({ ...r, values: { ...r.values, email: e.target.value } }))} />
                 <input className="input input-sm input-bordered rounded-xl bg-white" placeholder="District" value={editingResource.values.district} onChange={(e) => setEditingResource((r) => ({ ...r, values: { ...r.values, district: e.target.value } }))} />
                 <input className="input input-sm input-bordered rounded-xl bg-white" placeholder="Upazila" value={editingResource.values.subDistrict} onChange={(e) => setEditingResource((r) => ({ ...r, values: { ...r.values, subDistrict: e.target.value } }))} />

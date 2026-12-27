@@ -3,6 +3,7 @@ import { body } from "express-validator";
 import { forgotPassword, googleLogin, login, logout, me, register, resetPassword, session, verifyEmail } from "../controllers/authController.js";
 import { optionalAuth, protect } from "../middlewares/authMiddleware.js";
 import { validate } from "../middlewares/validate.js";
+import { isValidBdPhone } from "../../shared/phoneUtils.js";
 
 const router = Router();
 router.post(
@@ -10,7 +11,7 @@ router.post(
   body("name").trim().isLength({ min: 2, max: 80 }),
   body("email").isEmail().normalizeEmail({ gmail_remove_dots: false, all_lowercase: true }),
   body("password").isLength({ min: 8, max: 128 }),
-  body("phone").trim().isLength({ min: 7, max: 30 }).withMessage("Phone number must be between 7 and 30 characters"),
+  body("phone").trim().custom((val) => isValidBdPhone(val)).withMessage("Enter a valid phone number (+88 followed by 11 digits)"),
   body("role").optional().isIn(["customer", "owner"]),
   validate,
   register

@@ -51,6 +51,7 @@ export function useChatSocket(activeConversationId, activeRecipientId) {
             conversationId: payload.conversationId,
             recipientId: activeRecipientId,
           });
+          queryClient.invalidateQueries({ queryKey: ["/notifications"] });
         }
       }
     });
@@ -81,6 +82,10 @@ export function useChatSocket(activeConversationId, activeRecipientId) {
           queryKey: ["/chat/messages", conversationId],
         });
       }
+    });
+
+    socket.on("notification:read", () => {
+      queryClient.invalidateQueries({ queryKey: ["/notifications"] });
     });
 
     // Real-time presence updates
