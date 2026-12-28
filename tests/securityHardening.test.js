@@ -209,8 +209,14 @@ test("orders show seller and buyer details, admins get no order/booking notifica
 });
 
 test("shared phoneUtils and BangladeshPhoneInput enforce +88 prefix with exactly 11 digits across forms", async () => {
-  const { extractLocalPhoneDigits, formatBdPhone, isValidBdPhone } = await import("../shared/phoneUtils.js");
+  const { stripBdPrefixDigits, extractLocalPhoneDigits, formatBdPhone, isValidBdPhone } = await import("../shared/phoneUtils.js");
 
+  // Regression: partial controlled "+88..." values must NEVER multiply "88" digits on keystroke
+  assert.equal(stripBdPrefixDigits("+88"), "");
+  assert.equal(stripBdPrefixDigits("+880"), "0");
+  assert.equal(stripBdPrefixDigits("+8801"), "01");
+  assert.equal(stripBdPrefixDigits("+888"), "8");
+  assert.equal(stripBdPrefixDigits("+88017123456789"), "017123456789");
   assert.equal(extractLocalPhoneDigits("01712345678"), "01712345678");
   assert.equal(extractLocalPhoneDigits("+8801712345678"), "01712345678");
   assert.equal(extractLocalPhoneDigits("880 1712-345678"), "01712345678");
@@ -221,7 +227,14 @@ test("shared phoneUtils and BangladeshPhoneInput enforce +88 prefix with exactly
   assert.equal(isValidBdPhone("01712345678"), true);
   assert.equal(isValidBdPhone("+8801712345678"), true);
   assert.equal(isValidBdPhone("0171234567"), false);
+  assert.equal(isValidBdPhone("017123456789"), false);
+  assert.equal(isValidBdPhone("+88017123456789"), false);
   assert.equal(isValidBdPhone(""), false);
+
+  const phoneCompSrc = fs.readFileSync(path.join(rootDir, "frontend/src/components/BangladeshPhoneInput.jsx"), "utf8");
+  assert.ok(phoneCompSrc.includes('placeholder = ""'));
+  assert.ok(phoneCompSrc.includes("border-red-500"));
+  assert.ok(phoneCompSrc.includes("digits.length !== BD_PHONE_DIGITS"));
 
   for (const rel of [
     "frontend/src/pages/AuthPage.jsx",
@@ -229,6 +242,7 @@ test("shared phoneUtils and BangladeshPhoneInput enforce +88 prefix with exactly
     "frontend/src/pages/CartPage.jsx",
     "frontend/src/components/admin/AdminTeamSection.jsx",
     "frontend/src/pages/AdminInspectPage.jsx",
+    "frontend/src/pages/AdminOwnerCatalogPage.jsx",
   ]) {
     const src = fs.readFileSync(path.join(rootDir, rel), "utf8");
     assert.ok(src.includes("<BangladeshPhoneInput"), `${rel} must use BangladeshPhoneInput`);

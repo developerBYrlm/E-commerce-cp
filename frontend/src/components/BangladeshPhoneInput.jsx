@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import { BD_PHONE_DIGITS, BD_PHONE_PREFIX, extractLocalPhoneDigits, formatBdPhone } from "../../../shared/phoneUtils";
+import { BD_PHONE_DIGITS, BD_PHONE_PREFIX, stripBdPrefixDigits } from "../../../shared/phoneUtils";
 
 /**
- * Unified Bangladesh phone input: displays a fixed "+88" prefix badge and lets
- * the user enter only the 11 local digits (e.g. 017XXXXXXXX).
- * Emits/submits canonical "+8801XXXXXXXXX" (or "" when empty).
- * Works in controlled mode (value + onChange), uncontrolled FormData mode (name + defaultValue),
- * and react-hook-form Controller mode.
+ * Unified Bangladesh phone input: displays a fixed "+88" prefix badge and a
+ * blank input for exactly 11 local digits (no placeholder or repeated "88" prefix bug).
+ * Highlights the box in red whenever entered digits are fewer than or more than 11.
+ * Emits/submits "+88" + entered digits (or "" when empty).
  */
 export default function BangladeshPhoneInput({
   id,
@@ -17,7 +16,7 @@ export default function BangladeshPhoneInput({
   onBlur,
   required = false,
   disabled = false,
-  placeholder = "01XXXXXXXXX",
+  placeholder = "",
   size = "md",
   className = "",
   wrapperClassName = "",
@@ -25,19 +24,22 @@ export default function BangladeshPhoneInput({
   rightSlot = null,
 }) {
   const isControlled = value !== undefined;
-  const [innerDigits, setInnerDigits] = useState(() => extractLocalPhoneDigits(defaultValue));
+  const [innerDigits, setInnerDigits] = useState(() => stripBdPrefixDigits(defaultValue));
 
   useEffect(() => {
     if (!isControlled) {
-      setInnerDigits(extractLocalPhoneDigits(defaultValue));
+      setInnerDigits(stripBdPrefixDigits(defaultValue));
     }
   }, [defaultValue, isControlled]);
 
-  const digits = isControlled ? extractLocalPhoneDigits(value) : innerDigits;
-  const fullValue = formatBdPhone(digits);
+  const digits = isControlled ? stripBdPrefixDigits(value) : innerDigits;
+  const fullValue = digits ? `${BD_PHONE_PREFIX}${digits}` : "";
+  const isInvalidLength = digits.length > 0 && digits.length !== BD_PHONE_DIGITS;
+  const isValidLength = digits.length === BD_PHONE_DIGITS;
 
   function handleDigitsChange(event) {
-    const nextDigits = extractLocalPhoneDigits(event.target.value);
+    const raw = event.target.value;
+    const nextDigits = stripBdPrefixDigits(raw);
     if (!isControlled) {
       setInnerDigits(nextDigits);
     }
@@ -56,14 +58,24 @@ export default function BangladeshPhoneInput({
       ? "px-2.5 text-[11px]"
       : "px-3 text-xs sm:text-sm";
 
+  const borderClasses = isInvalidLength
+    ? "border-red-500 ring-2 ring-red-500/20 focus-within:border-red-500 focus-within:outline focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-red-500/20 dark:border-red-500"
+    : isValidLength
+      ? "border-emerald-500 focus-within:border-emerald-600 focus-within:outline focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-emerald-500/20 dark:border-emerald-500"
+      : "border-slate-300 focus-within:border-forest focus-within:outline focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-forest/20 dark:border-slate-700";
+
+  const badgeStateClasses = isInvalidLength
+    ? "border-red-200 bg-red-50 text-red-700 dark:border-red-500/40 dark:bg-red-950/50 dark:text-red-300"
+    : "border-slate-200 bg-slate-100 text-forest dark:border-slate-700 dark:bg-slate-900 dark:text-lime";
+
   return (
     <div className={`w-full min-w-0 ${wrapperClassName}`}>
       <div
-        className={`flex w-full min-w-0 items-stretch overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-forest focus-within:outline focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-forest/20 dark:border-slate-700 dark:bg-slate-800 ${sizeClasses} ${className}`}
+        className={`flex w-full min-w-0 items-stretch overflow-hidden rounded-xl border bg-white transition-colors dark:bg-slate-800 ${borderClasses} ${sizeClasses} ${className}`}
       >
         <span
           aria-hidden="true"
-          className={`flex shrink-0 select-none items-center border-r border-slate-200 bg-slate-100 font-extrabold tracking-wide text-forest dark:border-slate-700 dark:bg-slate-900 dark:text-lime ${badgeSizeClasses}`}
+          className={`flex shrink-0 select-none items-center border-r font-extrabold tracking-wide transition-colors ${badgeStateClasses} ${badgeSizeClasses}`}
         >
           {BD_PHONE_PREFIX}
         </span>
@@ -71,11 +83,12 @@ export default function BangladeshPhoneInput({
           id={id}
           type="tel"
           inputMode="numeric"
-          autoComplete="tel-national"
-          maxLength={BD_PHONE_DIGITS + 4}
+          autoComplete="off"
+          maxLength={20}
           minLength={required ? BD_PHONE_DIGITS : undefined}
           pattern={required || digits.length > 0 ? `[0-9]{${BD_PHONE_DIGITS}}` : undefined}
-          title={`Enter ${BD_PHONE_DIGITS} digits after +88`}
+          title={`Enter exactly ${BD_PHONE_DIGITS} digits after +88`}
+          aria-invalid={isInvalidLength ? "true" : "false"}
           required={required}
           disabled={disabled}
           value={digits}
@@ -86,12 +99,23 @@ export default function BangladeshPhoneInput({
         />
         {rightSlot ? (
           <div className="flex shrink-0 items-center pr-2.5">{rightSlot}</div>
-        ) : showCounter && digits.length > 0 && digits.length < BD_PHONE_DIGITS ? (
-          <span className="flex shrink-0 items-center pr-3 text-[10px] font-bold tabular-nums text-amber-600">
+        ) : showCounter && digits.length > 0 ? (
+          <span
+            className={`flex shrink-0 items-center pr-3 text-[10px] font-extrabold tabular-nums ${
+              isInvalidLength ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
             {digits.length}/{BD_PHONE_DIGITS}
           </span>
         ) : null}
       </div>
+      {isInvalidLength ? (
+        <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+          {digits.length < BD_PHONE_DIGITS
+            ? `Enter ${BD_PHONE_DIGITS} digits after +88 (${BD_PHONE_DIGITS - digits.length} more needed)`
+            : `Too many digits (${digits.length}/${BD_PHONE_DIGITS}) — must be exactly ${BD_PHONE_DIGITS} digits after +88`}
+        </p>
+      ) : null}
       {name ? <input type="hidden" name={name} value={fullValue} /> : null}
     </div>
   );

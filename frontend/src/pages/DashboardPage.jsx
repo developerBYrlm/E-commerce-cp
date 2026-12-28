@@ -5541,7 +5541,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       return;
     }
     setCheckoutPlan(plan);
-    setMfsNumber(formatBdPhone(user?.phone || ""));
+    setMfsNumber("");
     setTrxId("");
   };
 
@@ -5709,7 +5709,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
       shopId: shops[0]?._id,
       totalAmount: totalCost,
     });
-    setMfsNumber(formatBdPhone(user?.phone || ""));
+    setMfsNumber("");
     setTrxId("");
   };
 
@@ -6933,17 +6933,8 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                   value={mfsNumber}
                   onChange={setMfsNumber}
                   required
-                  placeholder="017XXXXXXXX"
+                  placeholder=""
                   className="rounded-2xl"
-                  rightSlot={
-                    <button
-                      type="button"
-                      onClick={() => setMfsNumber("+8801712345678")}
-                      className="text-[10px] font-bold text-forest underline dark:text-emerald-400"
-                    >
-                      Use Demo
-                    </button>
-                  }
                 />
               </div>
             </div>

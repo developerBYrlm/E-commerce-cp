@@ -21,6 +21,7 @@ import { formatCurrency } from "../utils/currency";
 import { getImageUrl } from "../utils/imageUrl";
 import { VerifiedBadge } from "../utils/verification";
 import AdminResourceInspectorModal from "../components/admin/AdminResourceInspectorModal";
+import BangladeshPhoneInput from "../components/BangladeshPhoneInput";
 
 const STATUS_BADGE = {
   active: "bg-emerald-100 text-emerald-800 border-emerald-200",
@@ -399,11 +400,11 @@ export default function AdminOwnerCatalogPage() {
             )}
             {editingResource.kind === "shop" && (
               <>
-                <input
-                  className="input input-sm input-bordered rounded-xl"
-                  placeholder="Phone"
-                  value={editingResource.values.phone}
-                  onChange={(e) => setEditingResource((r) => ({ ...r, values: { ...r.values, phone: e.target.value } }))}
+                <BangladeshPhoneInput
+                  size="sm"
+                  value={editingResource.values.phone || ""}
+                  onChange={(val) => setEditingResource((r) => ({ ...r, values: { ...r.values, phone: val } }))}
+                  placeholder=""
                 />
                 <input
                   className="input input-sm input-bordered rounded-xl"

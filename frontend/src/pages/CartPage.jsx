@@ -28,7 +28,6 @@ export default function CartPage() {
 
   useEffect(() => {
     if (user) {
-      if (user.phone && !phone) setPhone(formatBdPhone(user.phone));
       if (user.district) {
         setDistrict(user.district);
         setCity(user.district);
@@ -291,7 +290,7 @@ export default function CartPage() {
                       value={phone}
                       onChange={setPhone}
                       size="sm"
-                      placeholder="01XXXXXXXXX"
+                      placeholder=""
                     />
                   </div>
                 </div>

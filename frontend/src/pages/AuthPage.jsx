@@ -337,7 +337,7 @@ export default function AuthPage({ mode = "login" }) {
                   onChange={field.onChange}
                   onBlur={field.onBlur}
                   required
-                  placeholder="01XXXXXXXXX"
+                  placeholder=""
                 />
               )}
             />

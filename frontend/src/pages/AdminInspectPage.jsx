@@ -778,7 +778,7 @@ export default function AdminInspectPage() {
                     size="sm"
                     value={bioForm.phone || ""}
                     onChange={(val) => setBioForm((v) => ({ ...v, phone: val }))}
-                    placeholder="01XXXXXXXXX"
+                    placeholder=""
                   />
                 </label>
                 {normalizedRole === "owner" && (
@@ -826,7 +826,7 @@ export default function AdminInspectPage() {
                         type="text"
                         value={bioForm.paymentNumber || ""}
                         onChange={(e) => setBioForm((v) => ({ ...v, paymentNumber: e.target.value }))}
-                        placeholder="017XXXXXXXX or Admin Panel"
+                        placeholder=""
                         className="input input-sm input-bordered rounded-xl"
                       />
                     </label>
@@ -1215,7 +1215,7 @@ export default function AdminInspectPage() {
                   size="sm"
                   value={editingResource.values.phone || ""}
                   onChange={(val) => setEditingResource((r) => ({ ...r, values: { ...r.values, phone: val } }))}
-                  placeholder="01XXXXXXXXX"
+                  placeholder=""
                 />
                 <input className="input input-sm input-bordered rounded-xl bg-white" placeholder="Email" value={editingResource.values.email} onChange={(e) => setEditingResource((r) => ({ ...r, values: { ...r.values, email: e.target.value } }))} />
                 <input className="input input-sm input-bordered rounded-xl bg-white" placeholder="District" value={editingResource.values.district} onChange={(e) => setEditingResource((r) => ({ ...r, values: { ...r.values, district: e.target.value } }))} />

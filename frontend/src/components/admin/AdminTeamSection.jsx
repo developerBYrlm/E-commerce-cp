@@ -219,7 +219,7 @@ export default function AdminTeamSection() {
               size="sm"
               value={createForm.phone}
               onChange={(val) => setCreateForm((f) => ({ ...f, phone: val }))}
-              placeholder="01XXXXXXXXX"
+              placeholder=""
             />
           </label>
           <label className="form-control gap-1">
@@ -314,7 +314,7 @@ export default function AdminTeamSection() {
                     size="sm"
                     value={editForm.phone}
                     onChange={(val) => setEditForm((f) => ({ ...f, phone: val }))}
-                    placeholder="01XXXXXXXXX"
+                    placeholder=""
                   />
                   <div className="relative">
                     <KeyRound size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
