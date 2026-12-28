@@ -23,7 +23,7 @@ export default function ChatContainer({ embedded = false }) {
 
   const recipientParam = params.get("with") || params.get("userId") || "";
 
-  // 1. Fetch denormalized Inbox snapshot
+  // 1. Fetch denormalized Inbox snapshot (Socket.IO handles instant live updates; 30s fallback sync)
   const { data: inboxData, isLoading: isInboxLoading } = useQuery({
     queryKey: ["/chat/inbox", activeFilter, searchQuery],
     queryFn: async () => {
@@ -35,7 +35,7 @@ export default function ChatContainer({ embedded = false }) {
       });
       return res.data;
     },
-    refetchInterval: 15000,
+    refetchInterval: 30000,
   });
 
   const conversations = inboxData?.items || [];
@@ -117,44 +117,131 @@ export default function ChatContainer({ embedded = false }) {
   const activeConv = conversations.find((c) => c._id === selectedConversationId);
   const currentParticipant = selectedParticipant || activeConv?.participant || null;
 
-  // Real-time socket hook
-  const { typingMap, onlineUserIds, emitTyping, emitMarkRead } = useChatSocket(
+  // Real-time persistent socket hook (ONE connection across all chats!)
+  const { typingMap, presenceMap, onlineUserIds, checkPresence, emitTyping, emitMarkRead } = useChatSocket(
     selectedConversationId,
     currentParticipant?._id
   );
 
-  // Send message mutation
+  // Batch-check live online/lastSeen presence for every participant in the inbox
+  useEffect(() => {
+    const ids = conversations.map((c) => c.participant?._id).filter(Boolean);
+    if (currentParticipant?._id) ids.push(currentParticipant._id);
+    if (ids.length > 0) checkPresence(ids);
+  }, [conversations, currentParticipant?._id, checkPresence]);
+
+  // Helper returning accurate live presence (presenceMap always overrides stale initial REST flag!)
+  const getPresence = (participant) => {
+    const id = participant?._id ? String(participant._id) : "";
+    if (id && Object.prototype.hasOwnProperty.call(presenceMap, id)) {
+      return presenceMap[id];
+    }
+    return { isOnline: Boolean(participant?.isOnline), lastSeen: participant?.lastSeen || null };
+  };
+
+  // Send message mutation with 0ms OPTIMISTIC append & seamless temp->real swap!
   const sendMutation = useMutation({
-    mutationFn: async ({ content, type, metadata }) => {
+    mutationFn: async ({ content, type, metadata, clientTempId }) => {
       const payload = {
         conversationId: selectedConversationId,
         recipientId: currentParticipant?._id,
         content,
         type,
         metadata,
+        clientTempId,
       };
       const res = await api.post("/chat/messages", payload);
       return res.data;
     },
-    onSuccess: (data) => {
-      // Optimistically append to messages query
-      queryClient.setQueryData(
-        ["/chat/messages", selectedConversationId],
-        (old) => {
-          if (!old) return { messages: [data.message] };
-          return {
-            ...old,
-            messages: [...old.messages, data.message],
-          };
+    onSuccess: (data, variables) => {
+      const convId = String(data.conversationId || selectedConversationId);
+      const tempId = variables?.clientTempId || data.clientTempId;
+      queryClient.setQueryData(["/chat/messages", convId], (old) => {
+        const list = Array.isArray(old?.messages) ? [...old.messages] : [];
+        const realId = String(data.message._id);
+        const tIdx = tempId ? list.findIndex((m) => m._id === tempId || m.clientTempId === tempId) : -1;
+        if (tIdx !== -1) {
+          list[tIdx] = data.message;
+        } else if (!list.some((m) => String(m._id) === realId)) {
+          list.push(data.message);
         }
-      );
-      // Refresh inbox list
-      queryClient.invalidateQueries({ queryKey: ["/chat/inbox"] });
+        const seen = new Set();
+        return {
+          ...(old || {}),
+          messages: list.filter((m) => {
+            const k = String(m._id);
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          }),
+        };
+      });
+      // Immediately patch sidebar preview & move thread to top
+      queryClient.setQueriesData({ queryKey: ["/chat/inbox"] }, (old) => {
+        if (!old || !Array.isArray(old.items)) return old;
+        const idx = old.items.findIndex((c) => String(c._id) === convId);
+        if (idx === -1) return old;
+        const nextItems = [...old.items];
+        nextItems[idx] = {
+          ...nextItems[idx],
+          lastMessage: {
+            senderId: data.message.sender,
+            previewText: data.message.type === "img" ? "📷 Photo" : String(data.message.content || "").slice(0, 80),
+            type: data.message.type,
+            status: "sent",
+            createdAt: data.message.createdAt,
+          },
+          updatedAt: data.message.createdAt,
+        };
+        nextItems.sort((a, b) => {
+          if (a.isPinned && !b.isPinned) return -1;
+          if (!a.isPinned && b.isPinned) return 1;
+          return new Date(b.updatedAt) - new Date(a.updatedAt);
+        });
+        return { ...old, items: nextItems };
+      });
+    },
+    onError: (_err, variables) => {
+      // Remove failed optimistic message cleanly
+      const tempId = variables?.clientTempId;
+      if (!tempId || !selectedConversationId) return;
+      queryClient.setQueryData(["/chat/messages", String(selectedConversationId)], (old) => {
+        if (!old || !Array.isArray(old.messages)) return old;
+        return { ...old, messages: old.messages.filter((m) => m._id !== tempId) };
+      });
     },
   });
 
   const handleSendMessage = async (msgData) => {
-    await sendMutation.mutateAsync(msgData);
+    const convId = String(selectedConversationId || "");
+    const myId = String(user?.id || user?._id || "");
+    const clientTempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    // 0ms instant UI bubble BEFORE network call even starts!
+    if (convId) {
+      const optimisticMsg = {
+        _id: clientTempId,
+        clientTempId,
+        sender: myId,
+        content: msgData.content,
+        type: msgData.type || "text",
+        status: "sending",
+        createdAt: new Date().toISOString(),
+        metadata: msgData.metadata || null,
+        conversationId: convId,
+      };
+      queryClient.setQueryData(["/chat/messages", convId], (old) => ({
+        ...(old || {}),
+        messages: [...(old?.messages || []), optimisticMsg],
+      }));
+    }
+
+    // Stop typing indicator immediately when message is submitted
+    if (selectedConversationId && currentParticipant?._id) {
+      emitTyping(selectedConversationId, currentParticipant._id, false);
+    }
+
+    await sendMutation.mutateAsync({ ...msgData, clientTempId });
   };
 
   // Quick Action mutations: Pin, Mute, Archive, MarkRead
@@ -264,6 +351,7 @@ export default function ChatContainer({ embedded = false }) {
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             typingMap={typingMap}
+            presenceMap={presenceMap}
             onlineUserIds={onlineUserIds}
             onSelectConversation={handleSelectConversation}
             onOpenNewChat={() => setNewChatModalOpen(true)}
@@ -286,10 +374,8 @@ export default function ChatContainer({ embedded = false }) {
               participant={currentParticipant}
               messages={messages}
               currentUserId={user?.id || user?._id}
-              isOnline={
-                onlineUserIds.has(String(currentParticipant._id)) ||
-                Boolean(currentParticipant.isOnline)
-              }
+              isOnline={getPresence(currentParticipant).isOnline}
+              lastSeen={getPresence(currentParticipant).lastSeen}
               isTyping={Boolean(typingMap[selectedConversationId]?.isTyping)}
               onBack={handleBackToInbox}
               onSendMessage={handleSendMessage}

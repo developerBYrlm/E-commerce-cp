@@ -389,7 +389,7 @@ export const getMessages = asyncHandler(async (req, res) => {
 export const sendMessage = asyncHandler(async (req, res) => {
   const currentUserId = req.user._id;
   const sUserId = String(currentUserId);
-  const { conversationId, recipientId, content, type = "text", metadata } = req.body;
+  const { conversationId, recipientId, content, type = "text", metadata, clientTempId } = req.body;
 
   let conversation;
   if (conversationId && mongoose.isValidObjectId(conversationId)) {
@@ -539,56 +539,61 @@ export const sendMessage = asyncHandler(async (req, res) => {
 
   await conversation.save();
 
-  // Format client response
+  // Format client response with normalized string IDs for zero-delay cache matching
+  const sConvId = String(conversation._id);
   const clientMessage = {
-    _id: savedMessage._id,
-    sender: currentUserId,
+    _id: String(savedMessage._id),
+    sender: sUserId,
     content: rawText,
     type,
     status: "sent",
     createdAt: savedMessage.ts,
     metadata: metadata || null,
-    conversationId: conversation._id,
+    conversationId: sConvId,
+    clientTempId: clientTempId ? String(clientTempId) : null,
   };
 
-  // Real-time Socket.io delivery
+  // Real-time Socket.io delivery FIRST (instantaneous, never blocked by notification writes)
   const io = req.app.get("io");
   if (io) {
-    // Deliver to recipient
-    io.to(`user:${sRecipientId}`).emit("chat:message_received", {
+    const rtPayload = {
       message: clientMessage,
-      conversationId: conversation._id,
-      lastMessage: conversation.lastMessage,
-    });
-    // Confirm to sender
-    io.to(`user:${sUserId}`).emit("chat:message_sent", {
-      message: clientMessage,
-      conversationId: conversation._id,
-      lastMessage: conversation.lastMessage,
-    });
+      conversationId: sConvId,
+      lastMessage: {
+        senderId: sUserId,
+        previewText,
+        type,
+        status: "sent",
+        createdAt: savedMessage.ts,
+      },
+      clientTempId: clientTempId ? String(clientTempId) : null,
+    };
+    io.to(`user:${sRecipientId}`).emit("chat:message_received", rtPayload);
+    io.to(`user:${sUserId}`).emit("chat:message_sent", rtPayload);
   }
 
-  // Create notification for recipient
-  try {
-    const senderUser = await User.findById(currentUserId).select("name").lean();
-    const notif = await Notification.create({
-      recipient: targetRecipientId,
-      type: "message",
-      title: senderUser?.name || "New Message",
-      body: previewText,
-      resource: conversation._id,
-    });
-    if (io) {
-      io.to(`user:${sRecipientId}`).emit("notification:new", notif);
-    }
-  } catch (notifErr) {
-    console.error("Failed to create message notification:", notifErr);
-  }
-
+  // Respond immediately to the sender
   res.status(201).json({
     message: clientMessage,
-    conversationId: conversation._id,
+    conversationId: sConvId,
+    clientTempId: clientTempId ? String(clientTempId) : null,
   });
+
+  // Create notification asynchronously in the background so message delivery stays instant
+  const senderNameFallback = req.user?.name || "New Message";
+  Notification.create({
+    recipient: targetRecipientId,
+    type: "message",
+    title: senderNameFallback,
+    body: previewText,
+    resource: conversation._id,
+  })
+    .then((notif) => {
+      io?.to(`user:${sRecipientId}`).emit("notification:new", notif);
+    })
+    .catch((notifErr) => {
+      console.error("Failed to create message notification:", notifErr);
+    });
 });
 
 /**

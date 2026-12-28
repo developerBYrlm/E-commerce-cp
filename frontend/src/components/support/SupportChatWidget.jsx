@@ -40,6 +40,7 @@ function formatRemainingCountdown(expiresAt) {
 
 export default function SupportChatWidget() {
   const { user } = useAuth();
+  const userId = user?.id || user?._id || "";
   const { isOpen, channel, setChannel, closeSupport } = useSupportChat();
   const [thread, setThread] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -49,11 +50,29 @@ export default function SupportChatWidget() {
   const [pendingImageUrl, setPendingImageUrl] = useState("");
   const [guestName, setGuestName] = useState(() => localStorage.getItem("ls_support_name") || "");
   const [guestContact, setGuestContact] = useState(() => localStorage.getItem("ls_support_contact") || "");
+  const [adminOnline, setAdminOnline] = useState(false);
+  const [adminTyping, setAdminTyping] = useState(false);
   const [tick, setTick] = useState(0);
+
   const fileInputRef = useRef(null);
   const messagesContainerRef = useRef(null);
+  const socketRef = useRef(null);
+  const channelRef = useRef(channel);
+  const threadRef = useRef(thread);
+  const adminTypingTimerRef = useRef(null);
+  const outgoingTypingStopRef = useRef(null);
+  const lastTypingTrueAtRef = useRef(0);
 
   const guestToken = useMemo(() => getOrCreateGuestToken(), []);
+
+  useEffect(() => {
+    channelRef.current = channel;
+    setAdminTyping(false);
+  }, [channel]);
+
+  useEffect(() => {
+    threadRef.current = thread;
+  }, [thread]);
 
   const loadThread = useCallback(
     async (silent = false) => {
@@ -63,7 +82,11 @@ export default function SupportChatWidget() {
         const { data } = await api.get(`/support/current?channel=${channel}`, {
           headers: { "x-support-token": guestToken },
         });
-        setThread(data?.thread || null);
+        const nextThread = data?.thread || null;
+        setThread(nextThread);
+        if (nextThread && typeof nextThread.adminOnline === "boolean") {
+          setAdminOnline(nextThread.adminOnline);
+        }
       } catch (err) {
         if (!silent) console.warn("Support load error:", err);
       } finally {
@@ -73,45 +96,113 @@ export default function SupportChatWidget() {
     [channel, guestToken, isOpen]
   );
 
+  // Initial load + gentle 30s fallback sync (Socket.IO handles instant delivery)
   useEffect(() => {
     if (!isOpen) return undefined;
     loadThread();
     const timer = setInterval(() => {
       setTick((t) => t + 1);
       loadThread(true);
-    }, 10000);
+    }, 30000);
     return () => clearInterval(timer);
   }, [isOpen, loadThread]);
 
+  // ONE persistent Socket.IO connection while support widget is open (never disconnects on channel toggle!)
   useEffect(() => {
     if (!isOpen) return undefined;
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, {
       withCredentials: true,
-      auth: user ? {} : { supportGuestToken: guestToken },
+      auth: userId ? {} : { supportGuestToken: guestToken },
       transports: ["websocket", "polling"],
+      reconnection: true,
+      reconnectionDelay: 500,
+      reconnectionDelayMax: 3000,
+    });
+    socketRef.current = socket;
+
+    socket.on("connect", () => {
+      socket.emit("support:presence_check", {}, (res) => {
+        if (typeof res?.adminOnline === "boolean") setAdminOnline(res.adminOnline);
+      });
+    });
+
+    socket.on("support:admin_presence", ({ isOnline } = {}) => {
+      setAdminOnline(Boolean(isOnline));
+      if (!isOnline) setAdminTyping(false);
+    });
+
+    socket.on("support:typing", ({ channel: evChan, senderRole, isTyping } = {}) => {
+      if (senderRole !== "admin") return;
+      if (evChan && evChan !== channelRef.current) return;
+      if (adminTypingTimerRef.current) clearTimeout(adminTypingTimerRef.current);
+      if (isTyping) {
+        setAdminTyping(true);
+        adminTypingTimerRef.current = setTimeout(() => setAdminTyping(false), 4000);
+      } else {
+        setAdminTyping(false);
+      }
     });
 
     socket.on("support:message", (payload) => {
-      if (payload?.channel === channel && payload?.thread) {
-        setThread(payload.thread);
+      if (payload?.channel !== channelRef.current || !payload?.thread) return;
+      if (payload?.message?.senderRole === "admin") {
+        setAdminTyping(false);
+        if (adminTypingTimerRef.current) clearTimeout(adminTypingTimerRef.current);
       }
+      // Replace optimistic state seamlessly with authoritative server thread
+      setThread(payload.thread);
     });
+
     socket.on("support:deleted", (payload) => {
-      if (payload?.channel === channel) {
+      if (payload?.channel === channelRef.current) {
         setThread(null);
+        setAdminTyping(false);
       }
     });
 
     return () => {
+      if (adminTypingTimerRef.current) clearTimeout(adminTypingTimerRef.current);
+      if (outgoingTypingStopRef.current) clearTimeout(outgoingTypingStopRef.current);
       socket.disconnect();
+      socketRef.current = null;
     };
-  }, [channel, guestToken, isOpen, user]);
+  }, [guestToken, isOpen, userId]);
 
   useEffect(() => {
     const container = messagesContainerRef.current;
     if (!container) return;
     container.scrollTop = container.scrollHeight;
-  }, [thread?.messages?.length, isOpen]);
+  }, [thread?.messages?.length, adminTyping, isOpen]);
+
+  const emitSupportTyping = useCallback((isTyping) => {
+    const socket = socketRef.current;
+    if (!socket) return;
+    const payload = {
+      threadId: threadRef.current?._id || null,
+      channel: channelRef.current,
+      guestToken: userId ? null : guestToken,
+      isTyping: Boolean(isTyping),
+    };
+    if (!isTyping) {
+      if (outgoingTypingStopRef.current) {
+        clearTimeout(outgoingTypingStopRef.current);
+        outgoingTypingStopRef.current = null;
+      }
+      lastTypingTrueAtRef.current = 0;
+      socket.emit("support:typing", payload);
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTypingTrueAtRef.current > 1100) {
+      lastTypingTrueAtRef.current = now;
+      socket.emit("support:typing", payload);
+    }
+    if (outgoingTypingStopRef.current) clearTimeout(outgoingTypingStopRef.current);
+    outgoingTypingStopRef.current = setTimeout(() => {
+      lastTypingTrueAtRef.current = 0;
+      socketRef.current?.emit("support:typing", { ...payload, isTyping: false });
+    }, 2200);
+  }, [guestToken, userId]);
 
   async function handleImagePick(e) {
     const file = e.target.files?.[0];
@@ -135,7 +226,8 @@ export default function SupportChatWidget() {
   async function handleSend(e) {
     e.preventDefault();
     const cleanText = text.trim();
-    if (!cleanText && !pendingImageUrl) {
+    const imgToSend = pendingImageUrl;
+    if (!cleanText && !imgToSend) {
       toast.error("Please type a message or attach an image.");
       return;
     }
@@ -147,6 +239,26 @@ export default function SupportChatWidget() {
       localStorage.setItem("ls_support_contact", guestContact.trim());
     }
 
+    const clientTempId = `sup_tmp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticMsg = {
+      _id: clientTempId,
+      senderRole: "user",
+      senderName: user?.name || guestName.trim() || "You",
+      text: cleanText,
+      imageUrl: imgToSend,
+      createdAt: new Date().toISOString(),
+      _pending: true,
+    };
+
+    // 0ms instant UI clear & bubble append!
+    setText("");
+    setPendingImageUrl("");
+    emitSupportTyping(false);
+    setThread((prev) => ({
+      ...(prev || { channel, messages: [], startedAt: optimisticMsg.createdAt }),
+      messages: [...(prev?.messages || []), optimisticMsg],
+    }));
+
     setSending(true);
     try {
       const { data } = await api.post(
@@ -154,17 +266,23 @@ export default function SupportChatWidget() {
         {
           channel,
           text: cleanText,
-          imageUrl: pendingImageUrl,
+          imageUrl: imgToSend,
           guestToken,
+          clientTempId,
           senderName: user?.name || guestName.trim() || undefined,
           senderPhone: user?.phone || guestContact.trim() || undefined,
         },
         { headers: { "x-support-token": guestToken } }
       );
       if (data?.thread) setThread(data.thread);
-      setText("");
-      setPendingImageUrl("");
     } catch (err) {
+      setThread((prev) =>
+        prev
+          ? { ...prev, messages: (prev.messages || []).filter((m) => m._id !== clientTempId) }
+          : null
+      );
+      setText(cleanText);
+      if (imgToSend) setPendingImageUrl(imgToSend);
       toast.error(err.message || "Failed to send support message");
     } finally {
       setSending(false);
@@ -178,7 +296,6 @@ export default function SupportChatWidget() {
     ? "bg-gradient-to-r from-slate-900 via-emerald-950 to-amber-900"
     : "bg-gradient-to-r from-forest via-emerald-800 to-teal-800";
 
-  // tick forces periodic re-evaluation of remaining TTL
   void tick;
 
   return (
@@ -192,15 +309,35 @@ export default function SupportChatWidget() {
         <div className={`${accentHeaderClass} px-4 py-3.5 text-white`}>
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-white/15 text-lime shadow-inner">
+              <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-white/15 text-lime shadow-inner">
                 {isOwnerChannel ? <Store size={19} /> : <Headphones size={19} />}
+                <span
+                  className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-emerald-950 ${
+                    adminOnline ? "bg-emerald-400" : "bg-slate-400"
+                  }`}
+                />
               </span>
               <div>
                 <h3 className="text-sm font-black tracking-tight sm:text-base">
                   {isOwnerChannel ? "Shop Owner Live Support" : "Customer Live Support"}
                 </h3>
-                <p className="text-[11px] text-emerald-100/85">
-                  Direct Admin Help Desk · Text &amp; Images Only
+                <p className="flex items-center gap-1.5 text-[11px] text-emerald-100/90">
+                  <span
+                    className={`inline-block h-1.5 w-1.5 rounded-full ${
+                      adminTyping
+                        ? "bg-lime animate-pulse"
+                        : adminOnline
+                          ? "bg-emerald-400"
+                          : "bg-slate-300/70"
+                    }`}
+                  />
+                  <span>
+                    {adminTyping
+                      ? "Admin is typing…"
+                      : adminOnline
+                        ? "Admin Online · Instant reply"
+                        : "Admin Offline · Leave a message"}
+                  </span>
                 </p>
               </div>
             </div>
@@ -303,15 +440,23 @@ export default function SupportChatWidget() {
                   key={m._id || idx}
                   className={`flex flex-col ${isFromAdmin ? "items-start" : "items-end"}`}
                 >
-                  <span className="mb-0.5 px-1 text-[10px] font-bold text-slate-400">
+                  <span className="mb-0.5 flex items-center gap-1 px-1 text-[10px] font-bold text-slate-400">
                     {isFromAdmin ? `Admin (${m.senderName || "Support"})` : "You"} ·{" "}
-                    {new Date(m.createdAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {m._pending ? (
+                      <span className="inline-flex items-center gap-0.5 text-emerald-600">
+                        <Clock size={9} className="animate-pulse" /> Sending…
+                      </span>
+                    ) : (
+                      new Date(m.createdAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    )}
                   </span>
                   <div
                     className={`max-w-[85%] overflow-hidden rounded-2xl px-3.5 py-2 text-xs shadow-xs ${
+                      m._pending ? "opacity-85" : ""
+                    } ${
                       isFromAdmin
                         ? "rounded-tl-sm border border-emerald-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                         : isOwnerChannel
@@ -338,6 +483,18 @@ export default function SupportChatWidget() {
                 </div>
               );
             })
+          )}
+
+          {/* Live Admin Typing Bubble */}
+          {adminTyping && (
+            <div className="flex items-start">
+              <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-emerald-200 bg-white px-3.5 py-2 text-xs text-slate-600 shadow-xs dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">Admin is typing</span>
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-bounce" />
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:0.2s]" />
+                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:0.4s]" />
+              </div>
+            </div>
           )}
         </div>
 
@@ -392,13 +549,17 @@ export default function SupportChatWidget() {
           <input
             type="text"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              setText(val);
+              emitSupportTyping(Boolean(val.trim()));
+            }}
             placeholder="Write message to Admin..."
             className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-forest focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
           />
           <button
             type="submit"
-            disabled={sending || uploadingImage || (!text.trim() && !pendingImageUrl)}
+            disabled={uploadingImage || (!text.trim() && !pendingImageUrl)}
             className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-white transition disabled:opacity-40 ${
               isOwnerChannel
                 ? "bg-amber-600 hover:bg-amber-700"

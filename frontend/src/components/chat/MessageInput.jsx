@@ -50,9 +50,9 @@ export default function MessageInput({
     } catch {
       // ignore storage error
     }
-    // Emit typing indicator
+    // Emit typing indicator (false immediately when cleared!)
     if (conversationId && recipientId) {
-      onTyping?.(conversationId, recipientId, true);
+      onTyping?.(conversationId, recipientId, Boolean(val.trim()));
     }
   };
 
@@ -105,6 +105,20 @@ export default function MessageInput({
       }
     }
 
+    const draftToRestore = text;
+    // For text-only messages, clear input INSTANTLY (0ms Messenger feel!)
+    if (!imageUrl) {
+      setText("");
+      try {
+        localStorage.removeItem(`chat_draft_${conversationId}`);
+      } catch {
+        // ignore
+      }
+      if (conversationId && recipientId) {
+        onTyping?.(conversationId, recipientId, false);
+      }
+    }
+
     // Call send message handler
     try {
       await onSendMessage({
@@ -113,15 +127,18 @@ export default function MessageInput({
         metadata: imageUrl ? { url: imageUrl, fileName: selectedFile?.name } : null,
       });
 
-      // Clear input & draft
-      setText("");
-      removeSelectedFile();
-      try {
-        localStorage.removeItem(`chat_draft_${conversationId}`);
-      } catch {
-        // ignore
+      if (imageUrl) {
+        setText("");
+        removeSelectedFile();
+        try {
+          localStorage.removeItem(`chat_draft_${conversationId}`);
+        } catch {
+          // ignore
+        }
       }
     } catch (err) {
+      // Restore text only if send actually failed
+      if (!imageUrl) setText(draftToRestore);
       toast.error(err.message || "Failed to send message");
     } finally {
       setUploading(false);

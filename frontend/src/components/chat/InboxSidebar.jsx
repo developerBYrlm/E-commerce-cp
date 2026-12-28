@@ -13,6 +13,7 @@ export default function InboxSidebar({
   searchQuery,
   setSearchQuery,
   typingMap = {},
+  presenceMap = {},
   onlineUserIds = new Set(),
   onSelectConversation,
   onOpenNewChat,
@@ -167,7 +168,9 @@ export default function InboxSidebar({
             conversations.map((conv) => {
               const isTyping = Boolean(typingMap[conv._id]?.isTyping);
               const otherUserId = String(conv.participant._id);
-              const isOnline = onlineUserIds.has(otherUserId) || Boolean(conv.participant.isOnline);
+              const isOnline = Object.prototype.hasOwnProperty.call(presenceMap, otherUserId)
+                ? Boolean(presenceMap[otherUserId]?.isOnline)
+                : onlineUserIds.has(otherUserId) || Boolean(conv.participant.isOnline);
 
               return (
                 <InboxItem

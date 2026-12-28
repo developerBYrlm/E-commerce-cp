@@ -24,6 +24,12 @@ function formatRemaining(expiresAt) {
   return `${h}h ${String(m).padStart(2, "0")}m left`;
 }
 
+function getThreadOwnerKey(thread) {
+  if (!thread) return "";
+  const uid = thread.user ? String(thread.user?._id || thread.user) : "";
+  return uid ? `u:${uid}` : thread.guestToken ? `g:${thread.guestToken}` : "";
+}
+
 export default function AdminSupportInbox() {
   const queryClient = useQueryClient();
   const [channelFilter, setChannelFilter] = useState("all"); // "all" | "customer" | "owner"
@@ -35,8 +41,57 @@ export default function AdminSupportInbox() {
   const [replyImageUrl, setReplyImageUrl] = useState("");
   const [uploadingImage, setUploadingImage] = useState(false);
   const [sending, setSending] = useState(false);
+
+  // Live online/typing maps for visitors (keyed by "u:<userId>" or "g:<guestToken>")
+  const [onlineMap, setOnlineMap] = useState({});
+  const [typingMap, setTypingMap] = useState({});
+
   const fileRef = useRef(null);
   const messagesContainerRef = useRef(null);
+  const socketRef = useRef(null);
+  const activeIdRef = useRef(null);
+  const activeThreadRef = useRef(null);
+  const threadsRef = useRef([]);
+  const typingTimersRef = useRef(new Map());
+  const outgoingTypingStopRef = useRef(null);
+  const lastTypingTrueAtRef = useRef(0);
+
+  useEffect(() => {
+    threadsRef.current = threads;
+  }, [threads]);
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
+    activeThreadRef.current = activeThread;
+  }, [activeThread]);
+
+  const checkAllPresence = useCallback((items = []) => {
+    const socket = socketRef.current;
+    if (!socket?.connected || !items.length) return;
+    const userIds = [];
+    const guestTokens = [];
+    for (const t of items) {
+      const uid = t.user ? String(t.user?._id || t.user) : "";
+      if (uid) userIds.push(uid);
+      else if (t.guestToken) guestTokens.push(t.guestToken);
+    }
+    socket.emit("support:presence_check", { userIds, guestTokens }, (res) => {
+      if (!res) return;
+      setOnlineMap((prev) => {
+        const next = { ...prev };
+        for (const [id, info] of Object.entries(res.users || {})) {
+          next[`u:${id}`] = Boolean(info?.isOnline);
+        }
+        for (const [tok, info] of Object.entries(res.guests || {})) {
+          next[`g:${tok}`] = Boolean(info?.isOnline);
+        }
+        return next;
+      });
+    });
+  }, []);
 
   const loadThreads = useCallback(async () => {
     setLoadingList(true);
@@ -44,13 +99,21 @@ export default function AdminSupportInbox() {
       const { data } = await api.get("/support/admin/threads", {
         params: { channel: channelFilter },
       });
-      setThreads(data?.items || []);
+      const list = data?.items || [];
+      setThreads(list);
+      const seeded = {};
+      for (const t of list) {
+        const key = getThreadOwnerKey(t);
+        if (key && typeof t.isOnline === "boolean") seeded[key] = t.isOnline;
+      }
+      setOnlineMap((prev) => ({ ...prev, ...seeded }));
+      checkAllPresence(list);
     } catch (err) {
       toast.error(err.message || "Failed to load support inbox");
     } finally {
       setLoadingList(false);
     }
-  }, [channelFilter]);
+  }, [channelFilter, checkAllPresence]);
 
   useEffect(() => {
     loadThreads();
@@ -73,42 +136,130 @@ export default function AdminSupportInbox() {
     }
   };
 
+  // ONE persistent Socket.IO connection for the entire Admin Support Desk (never reconnects on thread click!)
   useEffect(() => {
     const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, {
       withCredentials: true,
       transports: ["websocket", "polling"],
+      reconnection: true,
+      reconnectionDelay: 500,
+      reconnectionDelayMax: 3000,
     });
+    socketRef.current = socket;
+
+    socket.on("connect", () => {
+      if (threadsRef.current.length > 0) {
+        checkAllPresence(threadsRef.current);
+      }
+    });
+
     socket.on("support:message", (payload) => {
-      if (payload?.thread) {
-        setThreads((prev) => {
-          const exists = prev.some((t) => t._id === payload.thread._id);
-          const next = exists
-            ? prev.map((t) => (t._id === payload.thread._id ? payload.thread : t))
-            : [payload.thread, ...prev];
-          return next.sort((a, b) => new Date(b.lastMessageAt) - new Date(a.lastMessageAt));
-        });
-        if (activeId === payload.thread._id) {
-          setActiveThread(payload.thread);
-        }
+      if (!payload?.thread) return;
+      const incomingThread = payload.thread;
+      const ownerKey = getThreadOwnerKey(incomingThread);
+      if (ownerKey && payload?.message?.senderRole === "user") {
+        setTypingMap((prev) => ({ ...prev, [ownerKey]: false }));
       }
+      setThreads((prev) => {
+        const exists = prev.some((t) => t._id === incomingThread._id);
+        const next = exists
+          ? prev.map((t) => (t._id === incomingThread._id ? incomingThread : t))
+          : [incomingThread, ...prev];
+        return next.sort((a, b) => new Date(b.lastMessageAt) - new Date(a.lastMessageAt));
+      });
+      if (activeIdRef.current === incomingThread._id) {
+        setActiveThread(incomingThread);
+      }
+      queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
     });
+
     socket.on("support:deleted", (payload) => {
-      if (payload?.threadId) {
-        setThreads((prev) => prev.filter((t) => t._id !== payload.threadId));
-        if (activeId === payload.threadId) {
-          setActiveId(null);
-          setActiveThread(null);
-        }
+      if (!payload?.threadId) return;
+      setThreads((prev) => prev.filter((t) => t._id !== payload.threadId));
+      if (activeIdRef.current === payload.threadId) {
+        setActiveId(null);
+        setActiveThread(null);
       }
     });
-    return () => socket.disconnect();
-  }, [activeId]);
+
+    socket.on("presence:update", ({ userId, status } = {}) => {
+      if (!userId) return;
+      setOnlineMap((prev) => ({ ...prev, [`u:${String(userId)}`]: status === "online" }));
+    });
+
+    socket.on("support:guest_presence", ({ guestToken, isOnline } = {}) => {
+      if (!guestToken) return;
+      setOnlineMap((prev) => ({ ...prev, [`g:${guestToken}`]: Boolean(isOnline) }));
+    });
+
+    socket.on("support:typing", ({ userId, guestToken, senderRole, isTyping } = {}) => {
+      if (senderRole !== "user") return;
+      const key = userId ? `u:${String(userId)}` : guestToken ? `g:${guestToken}` : "";
+      if (!key) return;
+
+      const prevTimer = typingTimersRef.current.get(key);
+      if (prevTimer) clearTimeout(prevTimer);
+
+      if (isTyping) {
+        setTypingMap((prev) => ({ ...prev, [key]: true }));
+        const timer = setTimeout(() => {
+          typingTimersRef.current.delete(key);
+          setTypingMap((prev) => ({ ...prev, [key]: false }));
+        }, 4000);
+        typingTimersRef.current.set(key, timer);
+      } else {
+        typingTimersRef.current.delete(key);
+        setTypingMap((prev) => ({ ...prev, [key]: false }));
+      }
+    });
+
+    return () => {
+      for (const timer of typingTimersRef.current.values()) clearTimeout(timer);
+      typingTimersRef.current.clear();
+      if (outgoingTypingStopRef.current) clearTimeout(outgoingTypingStopRef.current);
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [queryClient, checkAllPresence]);
 
   useEffect(() => {
     const container = messagesContainerRef.current;
     if (!container) return;
     container.scrollTop = container.scrollHeight;
-  }, [activeThread?.messages?.length, activeThread?._id]);
+  }, [activeThread?.messages?.length, activeThread?._id, typingMap]);
+
+  const emitAdminTyping = useCallback((isTyping) => {
+    const socket = socketRef.current;
+    const t = activeThreadRef.current;
+    if (!socket || !t) return;
+    const targetUserId = t.user ? String(t.user?._id || t.user) : null;
+    const payload = {
+      threadId: t._id,
+      channel: t.channel,
+      targetUserId,
+      guestToken: targetUserId ? null : t.guestToken || null,
+      isTyping: Boolean(isTyping),
+    };
+    if (!isTyping) {
+      if (outgoingTypingStopRef.current) {
+        clearTimeout(outgoingTypingStopRef.current);
+        outgoingTypingStopRef.current = null;
+      }
+      lastTypingTrueAtRef.current = 0;
+      socket.emit("support:typing", payload);
+      return;
+    }
+    const now = Date.now();
+    if (now - lastTypingTrueAtRef.current > 1100) {
+      lastTypingTrueAtRef.current = now;
+      socket.emit("support:typing", payload);
+    }
+    if (outgoingTypingStopRef.current) clearTimeout(outgoingTypingStopRef.current);
+    outgoingTypingStopRef.current = setTimeout(() => {
+      lastTypingTrueAtRef.current = 0;
+      socketRef.current?.emit("support:typing", { ...payload, isTyping: false });
+    }, 2200);
+  }, []);
 
   const handleImagePick = async (e) => {
     const file = e.target.files?.[0];
@@ -130,18 +281,46 @@ export default function AdminSupportInbox() {
   const handleSendReply = async (e) => {
     e.preventDefault();
     if (!activeId) return;
-    if (!replyText.trim() && !replyImageUrl) return;
+    const cleanText = replyText.trim();
+    const imgToSend = replyImageUrl;
+    if (!cleanText && !imgToSend) return;
+
+    const clientTempId = `adm_tmp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticMsg = {
+      _id: clientTempId,
+      senderRole: "admin",
+      senderName: "Admin (You)",
+      text: cleanText,
+      imageUrl: imgToSend,
+      createdAt: new Date().toISOString(),
+      _pending: true,
+    };
+
+    // 0ms instant reply clear + bubble append!
+    setReplyText("");
+    setReplyImageUrl("");
+    emitAdminTyping(false);
+    setActiveThread((prev) =>
+      prev ? { ...prev, messages: [...(prev.messages || []), optimisticMsg] } : prev
+    );
+
     setSending(true);
     try {
       const { data } = await api.post(`/support/admin/threads/${activeId}/reply`, {
-        text: replyText.trim(),
-        imageUrl: replyImageUrl,
+        text: cleanText,
+        imageUrl: imgToSend,
+        clientTempId,
       });
       if (data?.thread) setActiveThread(data.thread);
-      setReplyText("");
-      setReplyImageUrl("");
       queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
     } catch (err) {
+      setActiveThread((prev) =>
+        prev
+          ? { ...prev, messages: (prev.messages || []).filter((m) => m._id !== clientTempId) }
+          : prev
+      );
+      setReplyText(cleanText);
+      if (imgToSend) setReplyImageUrl(imgToSend);
       toast.error(err.message || "Could not send reply");
     } finally {
       setSending(false);
@@ -167,6 +346,14 @@ export default function AdminSupportInbox() {
   const filtered = threads.filter(
     (t) => channelFilter === "all" || t.channel === channelFilter
   );
+
+  const activeOwnerKey = getThreadOwnerKey(activeThread);
+  const activeIsOnline = Boolean(
+    activeOwnerKey && Object.prototype.hasOwnProperty.call(onlineMap, activeOwnerKey)
+      ? onlineMap[activeOwnerKey]
+      : activeThread?.isOnline
+  );
+  const activeIsTyping = Boolean(activeOwnerKey && typingMap[activeOwnerKey]);
 
   return (
     <section className="rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-6 shadow-sm dark:bg-slate-900 space-y-4">
@@ -217,6 +404,11 @@ export default function AdminSupportInbox() {
           ) : (
             filtered.map((t) => {
               const isSelected = activeId === t._id;
+              const oKey = getThreadOwnerKey(t);
+              const tOnline = Object.prototype.hasOwnProperty.call(onlineMap, oKey)
+                ? onlineMap[oKey]
+                : Boolean(t.isOnline);
+              const tTyping = Boolean(oKey && typingMap[oKey]);
               return (
                 <div
                   key={t._id}
@@ -243,8 +435,14 @@ export default function AdminSupportInbox() {
                     </span>
                   </div>
                   <div className="mt-1.5 flex items-center justify-between gap-2">
-                    <p className="truncate text-xs font-extrabold text-forest">
-                      {t.senderName || "Visitor"}
+                    <p className="flex items-center gap-1.5 truncate text-xs font-extrabold text-forest">
+                      <span
+                        className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+                          tTyping ? "bg-emerald-500 animate-pulse" : tOnline ? "bg-emerald-500" : "bg-slate-300"
+                        }`}
+                        title={tOnline ? "Online" : "Offline"}
+                      />
+                      <span className="truncate">{t.senderName || "Visitor"}</span>
                     </p>
                     {(t.unreadByAdmin > 0 || t.messages?.[t.messages.length - 1]?.senderRole === "user") && (
                       <span className="rounded-full bg-rose-600 px-2 py-0.2 text-[10px] font-black text-white">
@@ -252,9 +450,10 @@ export default function AdminSupportInbox() {
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                    {t.senderUid ? `${t.senderUid} · ` : ""}
-                    {t.messages?.[t.messages.length - 1]?.text || "📷 Image"}
+                  <p className={`mt-0.5 truncate text-[11px] ${tTyping ? "font-bold text-emerald-600" : "text-slate-500"}`}>
+                    {tTyping
+                      ? "typing…"
+                      : `${t.senderUid ? `${t.senderUid} · ` : ""}${t.messages?.[t.messages.length - 1]?.text || "📷 Image"}`}
                   </p>
                 </div>
               );
@@ -274,6 +473,24 @@ export default function AdminSupportInbox() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-sm font-extrabold text-forest">{activeThread.senderName}</p>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        activeIsTyping || activeIsOnline
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-slate-200 text-slate-600"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          activeIsTyping
+                            ? "bg-emerald-500 animate-pulse"
+                            : activeIsOnline
+                              ? "bg-emerald-500"
+                              : "bg-slate-400"
+                        }`}
+                      />
+                      {activeIsTyping ? "typing…" : activeIsOnline ? "Online" : "Offline"}
+                    </span>
                     {activeThread.senderUid && (
                       <span className="rounded bg-slate-200 px-2 py-0.5 font-mono text-[10px] font-bold">
                         {activeThread.senderUid}
@@ -303,12 +520,20 @@ export default function AdminSupportInbox() {
                   const isAdmin = m.senderRole === "admin";
                   return (
                     <div key={m._id || i} className={`flex flex-col ${isAdmin ? "items-end" : "items-start"}`}>
-                      <span className="mb-0.5 text-[10px] font-bold text-slate-400">
+                      <span className="mb-0.5 flex items-center gap-1 text-[10px] font-bold text-slate-400">
                         {isAdmin ? "Admin (You)" : m.senderName} ·{" "}
-                        {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        {m._pending ? (
+                          <span className="inline-flex items-center gap-0.5 text-emerald-600">
+                            <Clock size={9} className="animate-pulse" /> Sending…
+                          </span>
+                        ) : (
+                          new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                        )}
                       </span>
                       <div
                         className={`max-w-[80%] overflow-hidden rounded-2xl px-3.5 py-2 text-xs shadow-xs ${
+                          m._pending ? "opacity-85" : ""
+                        } ${
                           isAdmin
                             ? "rounded-tr-sm bg-forest text-white"
                             : "rounded-tl-sm border border-slate-200 bg-white text-slate-800"
@@ -324,6 +549,17 @@ export default function AdminSupportInbox() {
                     </div>
                   );
                 })}
+
+                {activeIsTyping && (
+                  <div className="flex items-start">
+                    <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-emerald-200 bg-white px-3.5 py-2 text-xs text-slate-600 shadow-xs">
+                      <span className="font-semibold text-emerald-700">{activeThread.senderName} is typing</span>
+                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-bounce" />
+                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:0.2s]" />
+                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500 animate-bounce [animation-delay:0.4s]" />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {replyImageUrl && (
@@ -358,13 +594,17 @@ export default function AdminSupportInbox() {
                 <input
                   type="text"
                   value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setReplyText(val);
+                    emitAdminTyping(Boolean(val.trim()));
+                  }}
                   placeholder="Reply to support ticket (text & images only)..."
                   className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-forest focus:bg-white focus:outline-none"
                 />
                 <button
                   type="submit"
-                  disabled={sending || uploadingImage || (!replyText.trim() && !replyImageUrl)}
+                  disabled={uploadingImage || (!replyText.trim() && !replyImageUrl)}
                   className="btn btn-sm rounded-xl bg-forest text-white border-0"
                 >
                   <Send size={14} /> Send

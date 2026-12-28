@@ -32,7 +32,7 @@ import supportRoutes from "./routes/supportRoutes.js";
 import deliveryPartnerRoutes from "./routes/deliveryPartnerRoutes.js";
 import aiAssistantRoutes from "./routes/aiAssistantRoutes.js";
 import privacyPolicyRoutes from "./routes/privacyPolicyRoutes.js";
-import { registerChatSocketHandlers } from "./sockets/chatSocket.js";
+import { registerChatSocketHandlers, registerSupportGuestSocketHandlers } from "./sockets/chatSocket.js";
 import { bkashCallback } from "./controllers/bkashPaymentController.js";
 import { startBkashPaymentReconciliation } from "./utils/reconcileBkashPayments.js";
 import { seedShopCategories } from "./utils/seedCategories.js";
@@ -226,6 +226,7 @@ io.on("connection", (socket) => {
   socket.join("public:updates");
   if (socket.supportGuestToken) {
     socket.join(`support_guest:${socket.supportGuestToken}`);
+    registerSupportGuestSocketHandlers(io, socket);
   }
   if (!socket.userId) return;
   socket.join("auth:users");

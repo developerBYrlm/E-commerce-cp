@@ -7,6 +7,12 @@ import SupportThread, {
   isSupportThreadExpired,
 } from "../models/SupportThread.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import {
+  isAnyAdminOnline,
+  isSupportGuestOnline,
+  isUserOnline,
+  getUserLastSeen,
+} from "../sockets/chatSocket.js";
 
 function sanitizeGuestToken(raw) {
   const cleaned = String(raw || "").trim().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -23,10 +29,19 @@ function serializeSupportThread(thread) {
   const startedMs = new Date(obj.startedAt || obj.createdAt || Date.now()).getTime();
   const expiresMs = new Date(obj.expiresAt || startedMs + SUPPORT_TTL_MS).getTime();
   const remainingMs = Math.max(0, expiresMs - Date.now());
+  const userIdStr = obj.user ? String(obj.user?._id || obj.user) : "";
+  const isOnline = userIdStr
+    ? isUserOnline(userIdStr)
+    : obj.guestToken
+      ? isSupportGuestOnline(obj.guestToken)
+      : false;
   return {
     ...obj,
     id: String(obj._id),
     _id: String(obj._id),
+    isOnline,
+    lastSeen: userIdStr ? getUserLastSeen(userIdStr) : null,
+    adminOnline: isAnyAdminOnline(),
     ttlHours: SUPPORT_TTL_HOURS,
     autoRemoveNotice: `Messages auto-delete permanently ${SUPPORT_TTL_HOURS} hours after chat starts.`,
     remainingMs,
@@ -103,10 +118,12 @@ export const getCurrentSupportThread = asyncHandler(async (req, res) => {
 });
 
 export const sendUserSupportMessage = asyncHandler(async (req, res) => {
-  await cleanupExpiredSupportThreads();
+  // Run expired-thread sweep in background so message send is never delayed
+  void cleanupExpiredSupportThreads();
   const channel = req.body.channel === "owner" ? "owner" : "customer";
   const text = String(req.body.text || "").trim().slice(0, 2000);
   const imageUrl = String(req.body.imageUrl || "").trim().slice(0, 1000);
+  const clientTempId = req.body.clientTempId ? String(req.body.clientTempId) : null;
 
   if (!text && !imageUrl) {
     return res.status(400).json({ message: "Send a text message or an image only." });
@@ -183,33 +200,35 @@ export const sendUserSupportMessage = asyncHandler(async (req, res) => {
   }
 
   const lastMessage = thread.messages[thread.messages.length - 1];
-  emitSupportRealtime(req, thread, "support:message", { message: lastMessage });
+  emitSupportRealtime(req, thread, "support:message", { message: lastMessage, clientTempId });
 
-  try {
-    const admins = await User.find({ role: "admin", status: "active" }).select("_id").lean();
-    const io = req.app.get("io");
-    const preview = text ? text.slice(0, 140) : "Sent an image attachment";
-    const channelLabel = channel === "owner" ? "Owner Support" : "Customer Support";
-    await Promise.all(
-      admins
-        .filter((adm) => !req.user || String(adm._id) !== String(req.user._id))
-        .map(async (adm) => {
-          const notif = await Notification.create({
-            recipient: adm._id,
-            type: "support",
-            title: `${channelLabel}: ${senderName}`,
-            body: preview,
-            resource: thread._id,
-            link: "/dashboard?tab=support-inbox",
-          });
-          io?.to(`user:${String(adm._id)}`).emit("notification:new", notif);
-        })
-    );
-  } catch (err) {
-    console.error("Failed to notify admins for support message:", err);
-  }
+  // Return immediately so the sender UI never waits on admin notification fan-out
+  res.status(201).json({ thread: serializeSupportThread(thread), message: lastMessage, clientTempId });
 
-  res.status(201).json({ thread: serializeSupportThread(thread), message: lastMessage });
+  const io = req.app.get("io");
+  const preview = text ? text.slice(0, 140) : "Sent an image attachment";
+  const channelLabel = channel === "owner" ? "Owner Support" : "Customer Support";
+  User.find({ role: "admin", status: "active" })
+    .select("_id")
+    .lean()
+    .then((admins) =>
+      Promise.all(
+        admins
+          .filter((adm) => !req.user || String(adm._id) !== String(req.user._id))
+          .map(async (adm) => {
+            const notif = await Notification.create({
+              recipient: adm._id,
+              type: "support",
+              title: `${channelLabel}: ${senderName}`,
+              body: preview,
+              resource: thread._id,
+              link: "/dashboard?tab=support-inbox",
+            });
+            io?.to(`user:${String(adm._id)}`).emit("notification:new", notif);
+          })
+      )
+    )
+    .catch((err) => console.error("Failed to notify admins for support message:", err));
 });
 
 export const adminListSupportThreads = asyncHandler(async (req, res) => {
@@ -261,12 +280,13 @@ export const adminGetSupportThread = asyncHandler(async (req, res) => {
 });
 
 export const adminReplySupportThread = asyncHandler(async (req, res) => {
-  await cleanupExpiredSupportThreads();
+  void cleanupExpiredSupportThreads();
   const { id } = req.params;
   if (!mongoose.isValidObjectId(id)) return res.status(400).json({ message: "Invalid support thread ID" });
 
   const text = String(req.body.text || "").trim().slice(0, 2000);
   const imageUrl = String(req.body.imageUrl || "").trim().slice(0, 1000);
+  const clientTempId = req.body.clientTempId ? String(req.body.clientTempId) : null;
   if (!text && !imageUrl) {
     return res.status(400).json({ message: "Reply must contain text or an image." });
   }
@@ -294,25 +314,23 @@ export const adminReplySupportThread = asyncHandler(async (req, res) => {
   await thread.save();
 
   const lastMessage = thread.messages[thread.messages.length - 1];
-  emitSupportRealtime(req, thread, "support:message", { message: lastMessage });
+  emitSupportRealtime(req, thread, "support:message", { message: lastMessage, clientTempId });
+
+  // Return immediately so admin reply feels instantaneous
+  res.json({ thread: serializeSupportThread(thread), message: lastMessage, clientTempId });
 
   if (thread.user) {
-    try {
-      const recipientId = String(thread.user?._id || thread.user);
-      const notif = await Notification.create({
-        recipient: recipientId,
-        type: "support",
-        title: `Admin Support (${thread.channel === "owner" ? "Owner Desk" : "Customer Desk"})`,
-        body: text ? text.slice(0, 140) : "Admin sent an image attachment",
-        resource: thread._id,
-      });
-      req.app.get("io")?.to(`user:${recipientId}`).emit("notification:new", notif);
-    } catch (err) {
-      console.error("Failed to notify user for support reply:", err);
-    }
+    const recipientId = String(thread.user?._id || thread.user);
+    Notification.create({
+      recipient: recipientId,
+      type: "support",
+      title: `Admin Support (${thread.channel === "owner" ? "Owner Desk" : "Customer Desk"})`,
+      body: text ? text.slice(0, 140) : "Admin sent an image attachment",
+      resource: thread._id,
+    })
+      .then((notif) => req.app.get("io")?.to(`user:${recipientId}`).emit("notification:new", notif))
+      .catch((err) => console.error("Failed to notify user for support reply:", err));
   }
-
-  res.json({ thread: serializeSupportThread(thread), message: lastMessage });
 });
 
 export const adminDeleteSupportThread = asyncHandler(async (req, res) => {

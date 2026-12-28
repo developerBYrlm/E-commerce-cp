@@ -8,6 +8,7 @@ import {
   ShoppingBag,
   Check,
   CheckCheck,
+  Clock,
   ExternalLink,
   X,
 } from "lucide-react";
@@ -50,12 +51,24 @@ function formatMessageTime(dateString) {
   });
 }
 
+function formatLastSeen(lastSeen) {
+  if (!lastSeen) return "Offline";
+  const diffMs = Date.now() - new Date(lastSeen).getTime();
+  if (diffMs < 60000) return "Last seen just now";
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 60) return `Last seen ${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `Last seen ${hrs}h ago`;
+  return `Last seen ${new Date(lastSeen).toLocaleDateString([], { month: "short", day: "numeric" })}`;
+}
+
 export default function ChatWindow({
   conversation,
   participant,
   messages = [],
   currentUserId,
   isOnline,
+  lastSeen,
   isTyping,
   onBack,
   onSendMessage,
@@ -154,24 +167,32 @@ export default function ChatWindow({
                       {isMuted && <VolumeX size={12} className="text-slate-400 shrink-0" />}
                   </div>
 
-                  <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    {participant?.shop ? (
-                      <Link
-                        to={`/shops/${participant.shop.slug || participant.shop._id}`}
-                        className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400 hover:underline truncate"
-                      >
-                        <ShoppingBag size={11} className="shrink-0" />
-                        <span className="truncate">{participant.shop.name}</span>
-                        <ExternalLink size={10} className="shrink-0" />
-                      </Link>
-                    ) : (
-                      <span className="flex items-center gap-1">
-                        <span
-                          className={`inline-block h-1.5 w-1.5 rounded-full ${isOnline ? "bg-emerald-500" : "bg-slate-300"
-                            }`}
-                        />
-                        <span>{isOnline ? "Active now" : "Offline"}</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    <span className="inline-flex items-center gap-1 shrink-0 font-semibold">
+                      <span
+                        className={`inline-block h-1.5 w-1.5 rounded-full ${isTyping
+                          ? "bg-emerald-500 animate-pulse"
+                          : isOnline
+                            ? "bg-emerald-500"
+                            : "bg-slate-300 dark:bg-slate-600"
+                          }`}
+                      />
+                      <span className={isOnline || isTyping ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400"}>
+                        {isTyping ? "typing…" : isOnline ? "Online" : formatLastSeen(lastSeen)}
                       </span>
+                    </span>
+                    {participant?.shop && (
+                      <>
+                        <span className="text-slate-300 dark:text-slate-600">·</span>
+                        <Link
+                          to={`/shops/${participant.shop.slug || participant.shop._id}`}
+                          className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400 hover:underline truncate"
+                        >
+                          <ShoppingBag size={11} className="shrink-0" />
+                          <span className="truncate">{participant.shop.name}</span>
+                          <ExternalLink size={10} className="shrink-0" />
+                        </Link>
+                      </>
                     )}
                   </div>
                 </div>
@@ -294,8 +315,10 @@ export default function ChatWindow({
                                   <time>{formatMessageTime(message.createdAt)}</time>
                                   {isMine && (
                                     <span>
-                                      {message.status === "read" ? (
-                              <CheckCheck size={13} className="text-emerald-200" />
+                                      {message.status === "sending" ? (
+                                        <Clock size={12} className="text-emerald-200/70 animate-pulse" />
+                                      ) : message.status === "read" ? (
+                                        <CheckCheck size={13} className="text-emerald-200" />
                                       ) : (
                                         <Check size={13} className="text-emerald-200/80" />
                                       )}
