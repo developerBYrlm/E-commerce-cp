@@ -1,64 +1,230 @@
+<div align="center">
+
 # LocalSphere
 
-LocalSphere is a MERN hyperlocal marketplace starter: discover local shops, browse products and services, follow shop posts, place pickup/delivery orders, request appointments, and manage a business dashboard.
+**Your neighborhood, closer.**  
+A modern hyperlocal marketplace bringing nearby shops, products, services, live 3D exploration, instant messaging, and secure local commerce together in one place.
 
-**Live :** `https://e-commerce-cp.onrender.com`  
+![Version](https://img.shields.io/badge/version-2.4.35-1b3d30?style=flat-square)
+![Stack](https://img.shields.io/badge/stack-MERN%20%7C%20Socket.IO%20%7C%20Three.js-0e7490?style=flat-square)
+![Node](https://img.shields.io/badge/node-20%2B-339933?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-70%2F70%20passing-16a34a?style=flat-square)
+![Language](https://img.shields.io/badge/UI-English%20%7C%20%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE-2e6e55?style=flat-square)
 
-## Requirements
+**Live Demo:** [https://e-commerce-cp.onrender.com](https://e-commerce-cp.onrender.com)  
+*(Note: The free-tier hosting server may temporarily sleep or load images, video clips, and maps slowly.)*
 
-- Node.js 20 or newer
-- MongoDB Atlas (or a MongoDB replica set; checkout uses a transaction)
-- Google OAuth, SMTP, Cloudinary, and bKash sandbox accounts for the corresponding integrations
+</div>
 
-## Run locally
+---
 
-1. Copy `.env.example` to `.env` and set `MONGODB_URI` and a unique `JWT_SECRET` of at least 32 characters. Never commit `.env`.
-2. Install dependencies with `npm install`.
-3. Start both applications with `npm run project` (or `npm run dev`).
-4. Open `http://localhost:5173`. The Express API listens on port `3320`; Vite proxies `/api` and Socket.IO to it.
+## Why LocalSphere?
 
-Build the frontend with `npm run build`. Start the API in production with `npm start`. Production hosting should serve the compiled `dist/` app and API under the same origin (or configure `CLIENT_URL` to the exact allowed frontend origin). Set `COOKIE_SECURE=true` behind HTTPS.
+Finding trustworthy local shops, comparing nearby offers, booking a neighborhood technician, or promoting a small store shouldn't require switching between five different apps.
 
-## Configuration
+**LocalSphere** gives communities a single, interactive storefront where:
+- **Customers** discover verified local businesses around them, explore products in 3D, buy instantly or book services, chat live with sellers, and track every order.
+- **Shop & Service Owners** put their business on the map, showcase short video clips, run targeted local ads, dispatch parcels through Bangladesh courier portals, and grow with fair exposure.
+- **Platform Admins** oversee approvals, moderation, payment audit trails, live support, privacy policy updates, and account safety from one unified control hub.
+
+---
+
+## Who Is It For?
+
+| Audience | What You Can Do on LocalSphere |
+| :--- | :--- |
+| **Everyday Customers** | Browse shops, products & services nearby via **Find Me (Live GPS)** or **Interactive 3D City**, watch promo clips, save wishlists, order with **Buy Now** (`bKash` or `COD`), book services, message sellers instantly, and track orders with printable invoices. |
+| **Shop & Service Owners** | Create a storefront pinned on the map, list products & services, manage orders and owner-only delivery charges with multi-select remarks, dispatch via verified courier sites, upgrade plans (**Starter / Growth Pro / Business Elite**), and launch targeted local ads & clips. |
+| **Platform Administrators** | Approve or moderate shops/products/services/clips, inspect complete subscription & ad payment histories, recover or purge accounts via the **14-day Drift List**, manage Bangladesh courier sites, answer live **12-hour auto-delete Support Desk** chats, and edit the **Privacy Policy CMS**. |
+
+---
+
+## Core Features & Functions
+
+### 1. Discovery, Maps & 3D Exploration
+- **Interactive 3D Neighborhood Diorama & 3D City Metropolis:** Clickable 3D shops, diverse building architectures (22+ buildings), streetlights, traffic signals, moving vehicles with day/night headlights, and filter-based blinking highlights.
+- **360° Product Pedestal & 3D Visiting Cards:** Smooth perspective card previews and interactive product inspection modals.
+- **Live Leaflet Maps (`Street` & `Satellite`):** Grid, Split, and Map views with smooth transitions, `Near Me` GPS centering, `Fit All` bounds, and Google Maps directions.
+- **Find Me (Live GPS):** Discovers nearby shops, products, and services sorted by real-time distance and administrative locality across Bangladesh (Division → District → Upazila → Area).
+- **Smart Multi-Entity Search:** Live debounced autocomplete suggestions across shops, products, services, and keywords with category, locality, rating, distance, and effective-discount price filters.
+
+### 2. Core E-Commerce, Checkout & Payments
+- **Product Catalog & Discounts:** Single-shop cart safety, wishlist, follow shops, verified purchase ratings/reviews, and exclusive discounted deals showcase.
+- **Direct `Buy Now` → Delivery Flow:** Click **`Buy Now`** beside **`Add to cart`** on any product to jump straight to the Delivery Destination checkout section (automatically hidden for owner/admin roles).
+- **Cash on Delivery & bKash Checkout:** Server-side price/subtotal calculation, atomic inventory reservation, tokenized bKash checkout & callback verification, automatic reconciliation of stale unpaid orders, and admin full refunds.
+- **Owner-Only Delivery Charges & Remarks:** Customers submit delivery addresses; shop owners/admins assign delivery charges with multi-select Bengali/English remarks (locked after order completion/cancellation).
+- **Dual Buyer/Seller Order Cards & Printable Invoices:** Full participant details, order status progression, and printable summaries/invoices with seals.
+
+### 3. Services, Bookings & Community
+- **Service Listings & Appointments:** Fixed or negotiable pricing, duration estimates, booking lifecycle management, and agreed-price updates.
+- **Short-Video Ads Clips Feed:** Vertical 9:16 Reels-style viewer with muted home previews, `hls.js` streaming support, 7 reactions (`like`, `love`, `care`, `haha`, `wow`, `sad`, `angry`), share tracking, and real-time updates for both guests and signed-in users.
+- **Community Feed:** Shop announcements, updates, reactions, and discovery stories.
+
+### 4. Real-Time Messaging, Live Support & AI Assistant
+- **Instant Inbox Chat (`Socket.IO`):** Single persistent connection, `0ms` optimistic sends, live typing indicators, online/offline presence with `lastSeen`, seen ticks, pinned/archived filters, and automatic unread notification clearing when read.
+- **Two-Tier Chat Compression (`zlib`):** Messages over 400 characters compress inline; archived 50-message buckets store as compact `BinData` payloads in MongoDB.
+- **12-Hour Live Admin Support Desk:** Direct Guest/Customer/Owner ↔ Admin support chat (text + images) with live Admin presence and automatic 12-hour TTL cleanup.
+- **Draggable Bilingual AI Assistant:** Messenger-style movable chat head with bounce physics and persistent position. On first open, it asks whether you prefer **Bangla (`বাংলায় চ্যাট করুন`)** or **English (`Chat in English`)**, guiding account onboarding, shop setup, button/page navigation, and live catalog searches.
+
+### 5. Full Bilingual UI (`EN | বাং`)
+- **One-Click Header Switcher:** Toggle the entire interface between **English** and **বাংলা** (`ls_lang` persisted).
+- **Verbatim Content Protection:** Owner-authored **ad titles & descriptions**, user chat messages, and AI conversations stay exactly as written (never distorted by UI translation).
+
+### 6. Owner Growth Suite & Admin Governance
+- **Subscription Plans:** **Starter (Free)**, **Growth Pro**, and **Business Elite** with blue verified badges (strictly for subscribed owners/shops), bonus ad days (`+7` / `+21`), lower platform commissions, and complete payment audit trails (method, sender number, transaction ID, exact date/time).
+- **Targeted Local Ads & Clips:** Launch sponsored campaigns with or without a subscription across 3D map spotlights, search boosts, community feed cards, and clips.
+- **Bangladesh Courier Dispatch Hub:** Admin-managed directory of courier portals (Steadfast, Pathao, REDX, Paperfly, eCourier, Delivery Tiger, Sundarban, SA Paribahan, Bangladesh Post) with 1-click order-info copy for dispatch.
+- **14-Day Drift List & Moderation:** Ban/restore accounts within a 14-day recovery window, automated scheduled cascade cleanup, resource approval queues, and dynamic **Privacy Policy CMS** editable straight from the Admin sidebar.
+- **Animated Dashboard Analytics:** Live KPI cards, smooth curve sales trends, capsule bars, 3D pie breakdowns, and courier metrics.
+
+### 7. Security & Reliability
+- **Authentication & Role Access (`RBAC`):** HS256 JWT stored in `HttpOnly`, `SameSite` cookies (never `localStorage`), strict route ownership checks, and unique role-prefixed UIDs (`LS-CUS-*`, `LS-OWN-*`, `LS-ADM-*`).
+- **Standardized `+88` Phone Validation:** Fixed blank `+88` prefix with strict 11-digit validation and live red error highlighting across forms.
+- **Hardened Email OTP & Lockouts:** 6-digit `crypto.randomInt` OTPs hashed with HMAC-SHA256 (`1-minute` validity). Two consecutive wrong OTPs trigger exponential resend waits (`2m → 4m → 8m → 16m`, capped at `24h`). Two identical wrong passwords trigger matching lockout. Password changes require filling the new password first; profile updates never ask for the current password; admins changing another admin's password require that admin's email OTP.
+- **Defense-in-Depth Headers & Sanitization:** Helmet **Content-Security-Policy (CSP)**, HSTS, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP, strict CORS origin allowlist, rate limiting, recursive NoSQL operator/prototype-pollution stripping, and **magic-byte binary signature verification** for image/video uploads.
+- **PWA & DevTools Polish:** Valid `manifest.webmanifest`, `robots.txt`, Open Graph tags, accessible form `id`/`name`/`autoComplete` attributes, and zero console errors across automated multi-role audits.
+
+---
+
+## Smart Algorithms Under the Hood
+
+| Feature | Algorithm / Mechanism | Location |
+| :--- | :--- | :--- |
+| **Fair Discovery Ranking** | Tiered Weighted Fisher–Yates Shuffle (`elite 1.65`, `growth 1.2`, `starter 1.0`) + Round-Robin Anti-Domination Multi-Shop Interleaving | `shared/catalogRanking.js` |
+| **Video Clips Feed** | 4-Stage Recommendation Engine with hashtag/topic extraction, 6h TTL session cache, watch/completion/replay telemetry & **Cosine Similarity** | `server/utils/clipsRanking.js` |
+| **Location Matching** | Hybrid Geographic Proximity Scoring (Division/District/Upazila/Area weights + GPS coordinates) | `shared/catalogRanking.js`, `frontend/src/utils/proximity.js` |
+| **Search & Filters** | Escaped-regex multi-entity query intersecting locality, category, rating & effective discount price | `server/controllers/searchController.js` |
+| **Order Workflow** | Frozen Finite-State Machine (role-aware status transitions preventing illegal skips) | `server/utils/orderTransitions.js` |
+| **Chat Storage** | Adaptive 2-tier `zlib.deflateRawSync` compression (`>400` chars + 50-message `MessageBucket` BinData) | `server/utils/chatCompression.js` |
+| **OTP & Brute-Force Defense** | HMAC-SHA256 OTP + Exponential Backoff (`2^n` min) | `server/utils/securityOtp.js` |
+| **Live Bilingual UI** | `WeakMap`-backed `TreeWalker` + `MutationObserver` skipping ads, chats & code nodes | `frontend/src/contexts/LanguageContext.jsx` |
+
+---
+
+## Similar Systems You Can Build With This Architecture
+
+Because LocalSphere combines multi-vendor commerce, live maps, 3D showcases, real-time sockets, fair ranking, bookings, and OTP-secured dashboards, the same foundation adapts directly to:
+
+1. **Hyperlocal Grocery & Food Delivery Platform** — neighborhood restaurants/marts, zone-based delivery charges, live order tracking, and short promo food clips.
+2. **On-Demand Home Services & Technician Booking App** — electricians, AC repair, plumbers, cleaners, and tutors with negotiable pricing and appointment calendars.
+3. **Neighborhood Pharmacy & Healthcare Directory** — nearby clinics/pharmacies mapped with verified badges, urgent chat, and prescription order requests.
+4. **Campus, Residential, or Apartment Community Marketplace** — closed-community buy/sell, hostel food corners, notices, and peer-to-peer messaging.
+5. **Multi-Vendor Shopping Mall / District Digital Bazaar** — interactive 3D floors/streets representing real shops, brand spotlights, and subscription tiers.
+6. **Artisan, Handmade Crafts & Farmers' Market Collective** — local creators showcasing stories, video reels, and direct buyer-to-maker chat.
+7. **B2B Wholesale Supply & Courier Dispatch Hub** — bulk catalog management, owner-level delivery remarks, and multi-courier parcel coordination.
+8. **Local Tourism, Events & Experience Marketplace** — guides, rentals, cafés, and attractions discovered via interactive maps and GPS.
+
+---
+
+## Tech Stack
+
+- **Frontend:** React 18, Vite 6, React Router 7, TanStack Query 5, Tailwind CSS 3, daisyUI 4, Framer Motion, Three.js, Leaflet / React-Leaflet, hls.js, Lucide Icons, React Hook Form, React Hot Toast
+- **Backend:** Node.js 20+, Express 4, MongoDB / Mongoose 8, Socket.IO 4.8, JWT (`HS256`), bcryptjs, Helmet, CORS, Express Rate Limit, Multer, Nodemailer, Google Auth Library
+- **Quality & Tooling:** ESLint 9, Node built-in Test Runner (`70/70` passing), Playwright CDP multi-role audit
+
+---
+
+## Run Locally
+
+### Prerequisites
+- **Node.js 20+**
+- **MongoDB Atlas** (or local MongoDB replica set)
+- Optional integrations: Gmail/SMTP app password, Google OAuth Web Client ID, and bKash Sandbox merchant credentials
+
+### Setup Steps
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Create your .env file (never commit .env!)
+#    Set MONGODB_URI and a unique JWT_SECRET (32+ characters)
+
+# 3. Run backend (port 3320) + frontend (port 5173) together
+npm run project
+```
+Open **`http://localhost:5173`** — Vite automatically proxies `/api` and Socket.IO requests to port `3320`.
+
+### Useful Commands
+| Command | Purpose |
+| :--- | :--- |
+| `npm run project` / `npm run dev` | Start backend + frontend dev servers concurrently |
+| `npm run build` | Build optimized production bundle into `frontend/dist/` |
+| `npm start` | Start production Express server serving API + `frontend/dist/` |
+| `npm test` | Run all 17 automated test suites (`70` tests) |
+| `npm run lint` | Run ESLint across the repository |
+| `npm run seed:admin` | Provision the initial admin account from `server/userseed.js` |
+
+---
+
+## Environment Variables
 
 | Variable | Required | Purpose |
-|---|---:|---|
-| `PORT` | No | API port (defaults to `3320`) |
-| `MONGODB_URI` | Yes | MongoDB connection string |
-| `MONGODB_DNS_SERVERS` | No | Comma-separated DNS resolver IPs used for MongoDB SRV lookups when the system resolver is unavailable |
-| `JWT_SECRET` | Yes | At least 32 characters; signs HTTP and Socket.IO sessions |
-| `JWT_EXPIRES_IN` | No | JWT lifetime (defaults to `7d`) |
-| `CLIENT_URL` | No | Comma-separated exact CORS origins; defaults to Vite's local origin |
-| `CLIENT_APP_URL` | No | Single frontend URL used for email verification, password reset, and payment result links |
-| `PUBLIC_API_URL` | bKash | Public HTTPS API origin used for bKash callbacks |
-| `COOKIE_SECURE` | No | Set to `true` when served over HTTPS |
-| `GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID` | No | Set both to the same Google OAuth web client ID to enable Google sign-in |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | No | Delivers verification and password-reset emails |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | No | Enables authenticated image uploads |
-| `BKASH_API_BASE_URL` | bKash | Defaults to the bKash sandbox API base |
-| `BKASH_USERNAME`, `BKASH_PASSWORD`, `BKASH_APP_KEY`, `BKASH_APP_SECRET` | bKash | Server-only merchant credentials; never expose them to the frontend |
+| :--- | :---: | :--- |
+| `PORT` | No | Express API port (default `3320`) |
+| `NODE_ENV` | No | Set to `production` when deployed |
+| `MONGODB_URI` | **Yes** | MongoDB connection string |
+| `MONGODB_DNS_SERVERS` | No | Custom DNS resolver IPs for SRV lookups |
+| `JWT_SECRET` | **Yes** | 32+ character secret signing HTTP & Socket.IO sessions |
+| `JWT_EXPIRES_IN` | No | Token lifetime (default `7d`) |
+| `CLIENT_URL` | No | Comma-separated exact allowed CORS origins |
+| `CLIENT_APP_URL` | No | Single frontend origin for verification/payment redirect links |
+| `PUBLIC_API_URL` | bKash | Public HTTPS API URL for bKash callbacks |
+| `RENDER_EXTERNAL_URL` | Render | Automatically read when deployed on Render |
+| `COOKIE_SECURE` | No | Set `true` behind HTTPS |
+| `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | No | Matching Google OAuth Web Client ID |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` *(or `SMTP_PASSWORD`)* | No | SMTP mail server credentials for OTP & reset emails |
+| `MAIL_FROM_NAME`, `MAIL_FROM_EMAIL` *(or `SMTP_FROM`)* | No | Sender display name and address |
+| `BKASH_API_BASE_URL`, `BKASH_USERNAME`, `BKASH_PASSWORD`, `BKASH_APP_KEY`, `BKASH_APP_SECRET` | bKash | Server-only bKash merchant credentials |
 
-Email, Google sign-in, image upload, and bKash checkout require provider credentials. bKash sandbox checkout needs a public HTTPS callback URL; payment is marked paid only after the server executes and verifies the provider response. Cash-on-delivery remains available. Product and service prices are denominated in BDT. Build the frontend before production start to serve the app and API from one origin.
+> **Security Tip:** Never commit `.env`, API keys, SMTP passwords, or merchant secrets to Git. Inject them via your host's environment/secrets manager.
 
-## Roles and access
+---
 
-- Public visitors can discover active shops, products, services, and posts.
-- Customers can follow shops, save/like posts, comment, review, order, and book.
-- Owners can register, create pending shop profiles, then manage listings and bookings for shops they own. Only an admin can activate/verify a shop.
-- Admin accounts are intentionally not self-registered. Provision the initial administrator through a secure, one-time database operation, then manage the account using admin-only APIs.
-- Protected API requests use the `httpOnly` JWT cookie. The frontend never stores JWTs in local storage.
+## Project Structure
 
-## Project map
+```text
+E-commerce CP/
+├── frontend/
+│   ├── index.html              # App shell, OG tags, PWA manifest link
+│   ├── public/                 # manifest.webmanifest, robots.txt, SVG icons
+│   └── src/
+│       ├── components/         # Navbar, Footer, SearchBar, Maps, Charts, 3D, Chat, Support, AI, Clips, Admin UI
+│       ├── contexts/           # AuthContext, CartContext, LiveLocationContext, LanguageContext
+│       ├── hooks/              # useApi, useChatSocket
+│       ├── i18n/               # Full EN ↔ বাংলা dictionary & splitter
+│       ├── pages/              # Home, Collection, Search, Detail, Cart, Auth, Dashboard, Inspect, Clips, City3D, Privacy
+│       └── utils/              # proximity, clipsSession, printDocument, verification, currency, imageUrl
+├── server/
+│   ├── server.js               # Express, Helmet CSP, CORS, Socket.IO, schedulers, static dist serving
+│   ├── config/                 # MongoDB connection
+│   ├── controllers/            # Auth, Orders, bKash, Search, Clips, Bookings, Chat, Support, AI, Admin, CMS
+│   ├── middlewares/            # JWT protect/authorize, NoSQL sanitizer, magic-byte uploads, error handler
+│   ├── models/                 # 20 Mongoose schemas with compound & TTL indexes
+│   ├── routes/                 # Modular REST routers
+│   ├── services/               # Bilingual AI Assistant intent engine
+│   ├── sockets/                # Real-time Socket.IO presence, typing & support handlers
+│   ├── utils/                  # Ranking, compression, OTP backoff, bKash, FSM, drift cleanup, email
+│   └── tests/                  # i18n, Buy Now & AI assistant unit tests
+├── shared/                     # Shared ranking, Bangladesh geo/admin data, phone utils, courier/privacy defaults
+├── tests/                      # 16 automated unit & integration test suites
+├── API.md                      # Endpoint catalog and request/response reference
+└── package.json                # Workspace scripts & dependencies
+```
 
-- `frontend/`: React 18 app (`src/`), Vite config, Tailwind, router, React Query, auth context, responsive UI, search/map/feed/dashboard.
-- `server/`: Express API server, routes, controllers, middlewares, models, and utility services.
-- `API.md`: endpoint catalog and cURL request/response examples.
+---
 
-## Operational notes
+## Operational Notes
 
-- Set a strong, private JWT secret and keep database/provider credentials in a secret manager in production.
-- Use HTTPS, configure exact frontend CORS origins, restrict MongoDB network access, and configure SMTP/provider quotas.
-- MongoDB Atlas transactions are required for atomic inventory reservation during checkout.
-- Store only trusted Cloudinary URLs in public records; image uploads are capped at 5 MiB and JPEG/PNG/WebP.
-- bKash uses tokenized checkout with server-side token caching and payment verification. Unpaid orders are checked every minute and release reserved stock after 30 minutes only when bKash confirms the payment is still initiated or failed. Admins can initiate a full refund and reconcile uncertain responses without retrying a potentially completed refund. Production merchant approval and public callback access still require operational setup.
-- Configure the same Google web client ID in both `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`; the frontend loads Google Identity Services from Google's origin.
+- Build the frontend (`npm run build`) before running `npm start` so Express serves the compiled `frontend/dist/` bundle and API from the same origin.
+- `bKash` sandbox/production callbacks require a public HTTPS URL (`PUBLIC_API_URL`) and merchant approval for live transactions.
+- Uploaded media is validated by MIME allowlist **and** magic-byte signatures, capped safely, and served with `X-Content-Type-Options: nosniff`.
+- Never push personal admin credentials inside `server/userseed.js` — prefer setting `ADMIN_SEED_PASSWORD` via environment variables.
+
+---
+
+<div align="center">
+
+Built by **Team RAiN** · **LocalSphere v2.4.35**  
+*Discover Nearby. Support Local.*
+
+</div>
