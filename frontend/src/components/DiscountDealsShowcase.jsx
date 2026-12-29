@@ -345,6 +345,7 @@ function ProductAdWindowFrame({
                     <button
                       key={idx}
                       type="button"
+                      aria-label={`View product image ${idx + 1} of ${images.length}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedImageIndex(idx);
@@ -437,12 +438,12 @@ function ProductAdWindowFrame({
                 </div>
 
                 <Link to={`/products/${currentDeal._id}`} className="group/title block">
-                  <h4 className="truncate text-lg font-black text-forest transition group-hover/title:text-emerald-600 dark:text-white dark:group-hover/title:text-lime sm:text-xl flex items-center gap-1.5">
+                  <h3 className="truncate text-lg font-black text-forest transition group-hover/title:text-emerald-600 dark:text-white dark:group-hover/title:text-lime sm:text-xl flex items-center gap-1.5">
                     <span>{currentDeal.name}</span>
                     {isVerified(shop) && (
                       <VerifiedBadge size={16} title="Verified Owner Product" />
                     )}
-                  </h4>
+                  </h3>
                 </Link>
                 {currentDeal.description ? (
                   <p className="mt-1 line-clamp-1 text-xs text-charcoal/70 dark:text-slate-300">

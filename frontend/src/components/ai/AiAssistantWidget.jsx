@@ -1024,7 +1024,11 @@ export default function AiAssistantWidget() {
               className="flex items-center gap-2 border-t border-slate-200 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900"
             >
               <input
+                id="ai-assistant-input"
+                name="aiMessage"
                 type="text"
+                autoComplete="off"
+                aria-label="Ask LocalSphere AI Assistant"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
                 placeholder={(aiLang || siteLang) === "en" ? "Ask anything (e.g., create account, where is Cart?)" : "যেকোনো প্রশ্ন লিখুন (যেমন: অ্যাকাউন্ট খুলব, বাটন কোথায়?)"}

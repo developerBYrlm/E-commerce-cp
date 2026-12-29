@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { BD_PHONE_DIGITS, BD_PHONE_PREFIX, stripBdPrefixDigits } from "../../../shared/phoneUtils";
 
 /**
@@ -23,6 +23,8 @@ export default function BangladeshPhoneInput({
   showCounter = true,
   rightSlot = null,
 }) {
+  const autoId = useId();
+  const inputId = id || `bd-phone-${autoId}`;
   const isControlled = value !== undefined;
   const [innerDigits, setInnerDigits] = useState(() => stripBdPrefixDigits(defaultValue));
 
@@ -80,10 +82,11 @@ export default function BangladeshPhoneInput({
           {BD_PHONE_PREFIX}
         </span>
         <input
-          id={id}
+          id={inputId}
+          name={name ? `${name}-local` : `bd-phone-${autoId}`}
           type="tel"
           inputMode="numeric"
-          autoComplete="off"
+          autoComplete="tel-national"
           maxLength={20}
           minLength={required ? BD_PHONE_DIGITS : undefined}
           pattern={required || digits.length > 0 ? `[0-9]{${BD_PHONE_DIGITS}}` : undefined}

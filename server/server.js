@@ -87,7 +87,24 @@ const io = new Server(server, {
 app.set("trust proxy", 1);
 app.set("io", io);
 app.use(helmet({
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: {
+    useDefaults: true,
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
+      imgSrc: ["'self'", "data:", "blob:", "https:"],
+      mediaSrc: ["'self'", "blob:", "https:"],
+      connectSrc: ["'self'", "ws:", "wss:", "https:"],
+      workerSrc: ["'self'", "blob:"],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'", "https:"],
+      upgradeInsecureRequests: null,
+    },
+  },
   crossOriginResourcePolicy: { policy: "cross-origin" },
   frameguard: { action: "deny" },
   referrerPolicy: { policy: "strict-origin-when-cross-origin" },

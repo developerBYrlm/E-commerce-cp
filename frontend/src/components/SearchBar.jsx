@@ -1,5 +1,5 @@
 import { Search, X, Sparkles, Store, Package, Wrench, ArrowRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import api from "../api/client";
@@ -17,6 +17,7 @@ import { VerifiedBadge, isVerified } from "../utils/verification";
     const [query, setQuery] = useState(initialQuery);
     const [focused, setFocused] = useState(false);
     const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
+    const searchId = useId();
     const containerRef = useRef(null);
     const navigate = useNavigate();
 
@@ -94,7 +95,10 @@ import { VerifiedBadge, isVerified } from "../utils/verification";
 
               {/* Input Field - Same line-height and vertical center */}
               <input
-                type="text"
+                id={`search-input-${searchId}`}
+                name="q"
+                type="search"
+                autoComplete="off"
                 value={query}
                 onChange={(event) => {
                   const val = event.target.value;

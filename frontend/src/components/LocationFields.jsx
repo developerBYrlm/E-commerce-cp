@@ -226,6 +226,7 @@ export default function LocationFields({
           </span>
           <select
             name="district"
+            autoComplete="address-level1"
             required={required}
             value={value.district || ""}
             onChange={(e) => setField("district", e.target.value)}
@@ -274,6 +275,7 @@ export default function LocationFields({
           </span>
           <select
             name="subDistrict"
+            autoComplete="address-level2"
             required={required}
             disabled={!value.district}
             value={value.subDistrict || ""}
@@ -306,6 +308,7 @@ export default function LocationFields({
           </div>
           <input
             name="area"
+            autoComplete="address-level3"
             required={required}
             maxLength={100}
             list="area-datalist-options"
@@ -358,6 +361,7 @@ export default function LocationFields({
             </span>
             <input
               name="address"
+              autoComplete="street-address"
               required={addressRequired}
               maxLength={300}
               value={value.address || ""}
@@ -378,6 +382,7 @@ export default function LocationFields({
             </span>
             <input
               name="extendedAddress"
+              autoComplete="address-line2"
               maxLength={300}
               value={value.extendedAddress || ""}
               onChange={(e) => setField("extendedAddress", e.target.value)}

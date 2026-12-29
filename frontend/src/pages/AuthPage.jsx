@@ -319,8 +319,8 @@ export default function AuthPage({ mode = "login" }) {
             )}
           </div>
         )}
-        {registerMode && <><label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Your name</span><input className="input input-bordered w-full rounded-xl bg-white" placeholder="Alex Morgan" {...register("name", { required: "Please enter your name", minLength: { value: 2, message: "Name must be at least 2 characters" } })} />{errors.name && <span className="text-xs text-red-600">{errors.name.message}</span>}</label>
-          <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">I’m here as a</span><select className="select select-bordered w-full rounded-xl bg-white" {...register("role")}><option value="customer">Neighbor — discover local businesses</option><option value="owner">Business owner — grow my local business</option></select></label>
+        {registerMode && <><label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Your name</span><input id="auth-name" autoComplete="name" className="input input-bordered w-full rounded-xl bg-white" placeholder="Alex Morgan" {...register("name", { required: "Please enter your name", minLength: { value: 2, message: "Name must be at least 2 characters" } })} />{errors.name && <span className="text-xs text-red-600">{errors.name.message}</span>}</label>
+          <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">I’m here as a</span><select id="auth-role" className="select select-bordered w-full rounded-xl bg-white" {...register("role")}><option value="customer">Neighbor — discover local businesses</option><option value="owner">Business owner — grow my local business</option></select></label>
           <label className="form-control gap-2">
             <span className="text-sm font-semibold text-forest">Phone number *</span>
             <Controller
@@ -333,6 +333,8 @@ export default function AuthPage({ mode = "login" }) {
               }}
               render={({ field }) => (
                 <BangladeshPhoneInput
+                  id="auth-phone"
+                  name="phone"
                   value={field.value}
                   onChange={field.onChange}
                   onBlur={field.onBlur}
@@ -360,7 +362,7 @@ export default function AuthPage({ mode = "login" }) {
             />
           </div>
           {selectedRole === "owner" && <fieldset className="rounded-2xl border border-slate-100 bg-white p-3.5 sm:p-4"><legend className="px-1 text-sm font-bold text-forest">Business categories (choose at least one)</legend>{categoryQuery.isLoading ? <p className="text-xs text-slate-500">Loading categories…</p> : categoryQuery.isError ? <p role="alert" className="text-xs text-red-700">{categoryQuery.error.message}</p> : <div className="grid max-h-48 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2">{(categoryQuery.data?.items || []).filter((item) => ["shop", "all"].includes(item.type)).slice().sort((a, b) => a.name.localeCompare(b.name)).map((category) => <label key={category._id} className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" className="checkbox checkbox-sm checkbox-success" checked={shopCategories.includes(category._id)} onChange={(event) => setShopCategories((current) => event.target.checked ? [...current, category._id] : current.filter((id) => id !== category._id))} />{category.name}</label>)}</div>}{shopCategories.length > 10 && <p className="mt-2 text-xs text-red-600">Select no more than 10 categories.</p>}</fieldset>}</>}
-        {(mode === "login" || registerMode || (mode === "forgot" && !forgotOtpSent)) && <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Email address{registerMode ? " (unique per account)" : ""}</span><input type="email" className="input input-bordered w-full rounded-xl bg-white" placeholder="you@example.com" {...register("email", { required: "Email is required", pattern: { value: /^\S+@\S+\.\S+$/, message: "Enter a valid email" } })} />{errors.email && <span className="text-xs text-red-600">{errors.email.message}</span>}</label>}
+        {(mode === "login" || registerMode || (mode === "forgot" && !forgotOtpSent)) && <label className="form-control gap-2"><span className="text-sm font-semibold text-forest">Email address{registerMode ? " (unique per account)" : ""}</span><input id="auth-email" type="email" autoComplete="email" className="input input-bordered w-full rounded-xl bg-white" placeholder="you@example.com" {...register("email", { required: "Email is required", pattern: { value: /^\S+@\S+\.\S+$/, message: "Enter a valid email" } })} />{errors.email && <span className="text-xs text-red-600">{errors.email.message}</span>}</label>}
         {mode === "forgot" && forgotOtpSent && (
           <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -387,8 +389,11 @@ export default function AuthPage({ mode = "login" }) {
                     : "(Expired — valid for 1 min each)"}
               </span>
               <input
+                id="forgot-otp"
+                name="otp"
                 type="text"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={6}
                 required
                 value={forgotOtp}
@@ -401,7 +406,10 @@ export default function AuthPage({ mode = "login" }) {
               <span className="text-xs font-semibold text-forest">New password (at least 8 characters)</span>
               <span className="relative block">
                 <input
+                  id="forgot-new-password"
+                  name="newPassword"
                   type={showPassword ? "text" : "password"}
+                  autoComplete="new-password"
                   required
                   minLength={8}
                   value={forgotNewPassword}
@@ -443,7 +451,9 @@ export default function AuthPage({ mode = "login" }) {
             <span className="text-sm font-semibold text-forest">Password</span>
             <span className="relative">
               <input
+                id="auth-password"
                 type={showPassword ? "text" : "password"}
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
                 className="input input-bordered w-full rounded-xl bg-white pr-12"
                 placeholder={registerMode || mode === "reset" ? "At least 8 characters" : "Your password"}
                 {...register("password", {
