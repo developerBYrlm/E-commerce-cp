@@ -6690,7 +6690,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                                 </div>
                               ) : (
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-extrabold text-slate-900 dark:text-white text-sm">
+                                  <span data-ad-content="true" data-no-i18n="true" className="font-extrabold text-slate-900 dark:text-white text-sm">
                                     {camp.title || camp.name || "website create"}
                                   </span>
                                   <button
@@ -6703,7 +6703,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
                                   </button>
                                 </div>
                               )}
-                              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                              <p data-ad-content="true" data-no-i18n="true" className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
                                 🎯 {camp.target || camp.targetTitle || "Shop: RUPAYAN"}
                               </p>
                             </div>
@@ -6851,7 +6851,7 @@ function ProModeSection({ user, shops = [], products = [], services = [], curren
               </span>
               <div>
                 <h3 className="text-lg font-black text-slate-900 dark:text-white">
-                  {checkoutCampaign ? `Pay for Ad: ${checkoutCampaign.title}` : `Upgrade to ${checkoutPlan.name}`}
+                  {checkoutCampaign ? <>Pay for Ad: <span data-ad-content="true" data-no-i18n="true">{checkoutCampaign.title}</span></> : `Upgrade to ${checkoutPlan.name}`}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {checkoutCampaign

@@ -371,7 +371,7 @@ export default function AdsClipsShowcase() {
 
                     {/* Compact Bottom Overlay on Mobile/Tablet (< lg) */}
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-2.5 pt-10 text-white lg:hidden">
-                      <p className="truncate text-[11px] font-extrabold leading-tight">
+                      <p data-ad-content="true" data-no-i18n="true" className="truncate text-[11px] font-extrabold leading-tight">
                         {clip.title || clip.shopName}
                       </p>
                       <div className="mt-1 flex items-center justify-between gap-1 text-[10px] text-white/85">
@@ -423,7 +423,7 @@ export default function AdsClipsShowcase() {
                         </Link>
                       </div>
 
-                      <p className="mt-2 line-clamp-2 text-xs font-medium text-white/90">
+                      <p data-ad-content="true" data-no-i18n="true" className="mt-2 line-clamp-2 text-xs font-medium text-white/90">
                         <span className="font-bold">{clip.title}</span>
                         {clip.caption && clip.caption !== clip.title ? ` — ${clip.caption}` : ""}
                       </p>

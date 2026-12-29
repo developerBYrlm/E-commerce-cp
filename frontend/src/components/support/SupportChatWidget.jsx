@@ -478,7 +478,7 @@ export default function SupportChatWidget() {
                         />
                       </a>
                     )}
-                    {m.text && <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>}
+                    {m.text && <p data-message-body="true" data-no-i18n="true" className="whitespace-pre-wrap leading-relaxed">{m.text}</p>}
                   </div>
                 </div>
               );

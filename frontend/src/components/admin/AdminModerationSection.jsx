@@ -330,7 +330,7 @@ export default function AdminModerationSection() {
                       )}
                       <div className="min-w-0 flex-1">
                         <p className="font-extrabold text-forest text-sm truncate">
-                          {c.title} · {c.target}
+                          <span data-ad-content="true" data-no-i18n="true">{c.title}</span> · {c.target}
                         </p>
                         <p className="text-slate-500 truncate">
                           Owner: {c.owner?.name || c.shopName} ({c.owner?.uid || "—"}) · {c.days} days (৳{c.dailyBudget}/day) · {c.placementLabel || c.placement} · Status: <strong>{c.status}</strong>

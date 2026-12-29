@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState, useEffect, useRef } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Minus, Plus, ShoppingBag, Trash2, Truck, Store, MapPin, Phone, Clock, MessageSquare } from "lucide-react";
 import toast from "react-hot-toast";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,7 +24,26 @@ export default function CartPage() {
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const deliverySectionRef = useRef(null);
+  const [highlightDelivery, setHighlightDelivery] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get("focus") === "delivery" && items.length > 0) {
+      setFulfillment("delivery");
+      setHighlightDelivery(true);
+      const t1 = setTimeout(() => {
+        deliverySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 150);
+      const t2 = setTimeout(() => setHighlightDelivery(false), 2400);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    }
+    return undefined;
+  }, [searchParams, items.length]);
 
   useEffect(() => {
     if (user) {
@@ -185,7 +204,14 @@ export default function CartPage() {
             })}
           </div>
         </section>
-        <form onSubmit={checkout} className="h-fit min-w-0 rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-6 shadow-sm">
+        <form
+          ref={deliverySectionRef}
+          id="delivery-section"
+          onSubmit={checkout}
+          className={`h-fit min-w-0 rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-6 shadow-sm transition-all duration-300 ${
+            highlightDelivery ? "ring-2 ring-emerald-500 shadow-lg shadow-emerald-500/15" : ""
+          }`}
+        >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-bold text-forest">Order Checkout</h2>
               {primaryProduct && !isPrimaryOwnShop && (

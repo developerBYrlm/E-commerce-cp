@@ -6,6 +6,7 @@ import { Toaster } from "react-hot-toast";
 import { AuthProvider } from "./contexts/AuthContext";
 import { CartProvider } from "./contexts/CartContext";
 import { LiveLocationProvider } from "./contexts/LiveLocationContext";
+import { LanguageProvider } from "./contexts/LanguageContext";
 import { SupportChatProvider } from "./components/support/SupportChatContext";
 import App from "./App";
 import "./styles.css";
@@ -17,15 +18,17 @@ const queryClient = new QueryClient({
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <LiveLocationProvider>
-          <CartProvider>
-            <SupportChatProvider>
-              <BrowserRouter><App /><Toaster position="top-right" toastOptions={{ duration: 3500 }} /></BrowserRouter>
-            </SupportChatProvider>
-          </CartProvider>
-        </LiveLocationProvider>
-      </AuthProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <LiveLocationProvider>
+            <CartProvider>
+              <SupportChatProvider>
+                <BrowserRouter><App /><Toaster position="top-right" toastOptions={{ duration: 3500 }} /></BrowserRouter>
+              </SupportChatProvider>
+            </CartProvider>
+          </LiveLocationProvider>
+        </AuthProvider>
+      </LanguageProvider>
     </QueryClientProvider>
   </React.StrictMode>,
 );

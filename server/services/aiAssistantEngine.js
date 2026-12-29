@@ -16,7 +16,44 @@ export const LOCALSPHERE_MASTER_PROMPT = `তুমি একটি হাইপ
 ৩. সাইট ন্যাভিগেশন ও হেল্প:
 ইউজার কোনো বাটন, পেজ, অপশন বা ফিচার খুঁজে না পেলে তার রোল অনুযায়ী ঠিক কোথায় গেলে সেই অপশন পাওয়া যাবে তা স্পষ্টভাবে এবং ডাইরেক্ট লিংকসহ বলে দেবে।`;
 
-export function getStarterQuestionsForRole(role = "guest", currentPath = "/") {
+export function getStarterQuestionsForRole(role = "guest", currentPath = "/", lang = "bn") {
+  if (lang === "en") {
+    if (role === "owner") {
+      return [
+        "I set up my account, what should I do next?",
+        "How do I pin my shop location and add products?",
+        "Where are Local Ads (Promote Store) and Pro Mode?",
+        "Where do I set courier delivery sites and charges?",
+      ];
+    }
+    if (role === "customer") {
+      return [
+        "Where can I find nearby shops and Find Me?",
+        "Where are my orders, bookings, and cart?",
+        "How do I message a seller or contact Admin Support?",
+        "Where can I see the 3D City and active offers?",
+      ];
+    }
+    if (role === "admin") {
+      return [
+        "Where are shop/product approvals and bans?",
+        "How do I add or remove courier delivery sites?",
+        "Where is the 12h Live Support Desk & analytics?",
+        "Where are the 14d Drift List and admin management?",
+      ];
+    }
+    const enList = [
+      "I want to create an account",
+      "What benefits do I get as a customer?",
+      "I want to open a shop as a shop owner",
+      "Where can I find buttons and features on this site?",
+    ];
+    if (currentPath?.startsWith("/products") || currentPath?.startsWith("/services")) {
+      enList[3] = "How do I message a seller or place an order?";
+    }
+    return enList;
+  }
+
   if (role === "owner") {
     return [
       "আমি অ্যাকাউন্ট সেটআপ করেছি, এখন কী করব?",
@@ -220,10 +257,211 @@ export async function generateAiAssistantReply({
   currentPath = "/",
   pendingAccountChoice = false,
   liveSearchFn = null,
+  lang = "bn",
 }) {
   const raw = String(message || "").trim();
   const normalized = raw.toLowerCase();
   const role = user?.role || "guest";
+  const isEn = lang === "en";
+
+  if (isEn) {
+    // Explicit crisp English workflows covering onboarding, setup, navigation, live catalog search & fallback
+    const pickCustomer =
+      normalized === "customer" ||
+      containsAny(normalized, ["customer account", "join as customer", "buy product", "as a customer", "option a"]);
+    const pickOwner =
+      normalized === "shop owner" ||
+      normalized === "owner" ||
+      containsAny(normalized, ["owner account", "business owner", "start my business", "open a shop", "option b", "shop owner"]);
+
+    if ((pendingAccountChoice || normalized.length < 48) && pickCustomer) {
+      return {
+        intent: "account_customer",
+        pendingAccountChoice: false,
+        text: "Great! As a **Customer**, you get nearby verified shop discovery, live GPS tracking, direct seller chat, fast Buy Now delivery checkout, bKash/COD payment, and order tracking.\n\n*(Note: Every account needs a unique email address.)*\n\nClick **Customer Registration** below to get started:",
+        actions: [
+          { label: "Customer Registration", to: "/register?role=customer", variant: "primary" },
+          { label: "Log In", to: "/login", variant: "secondary" },
+        ],
+        suggestions: getStarterQuestionsForRole("customer", currentPath, "en").slice(0, 3),
+      };
+    }
+    if ((pendingAccountChoice || normalized.length < 56) && pickOwner) {
+      return {
+        intent: "account_owner",
+        pendingAccountChoice: false,
+        text: "Welcome aboard! As a **Shop Owner**, you can pin your shop on the map, list products and services, dispatch orders via Bangladesh courier portals, and run targeted local ads.\n\n*(Note: Use a unique email address for registration.)*\n\nClick **Shop Owner Registration** below to register your store:",
+        actions: [
+          { label: "Shop Owner Registration", to: "/register?role=owner", variant: "primary" },
+          { label: "Log In", to: "/login", variant: "secondary" },
+        ],
+        suggestions: getStarterQuestionsForRole("owner", currentPath, "en").slice(0, 3),
+      };
+    }
+    if (containsAny(normalized, ["create account", "create an account", "open account", "open an account", "make account", "make an account", "register", "sign up", "signup", "join", "new account"])) {
+      return {
+        intent: "account_type_prompt",
+        pendingAccountChoice: true,
+        text: "Welcome! Would you like to join LocalSphere as a **Customer** or start your business as a **Shop Owner**? Let me know and I will guide you to the right registration link.",
+        actions: [
+          { label: "Customer Registration", to: "/register?role=customer", variant: "secondary" },
+          { label: "Shop Owner Registration", to: "/register?role=owner", variant: "secondary" },
+        ],
+        suggestions: ["Customer", "Shop Owner", "What benefits do I get as a customer?"],
+      };
+    }
+    if (containsAny(normalized, ["setup", "what next", "what should i do", "onboard", "manage shop", "pin my shop", "add product"])) {
+      return {
+        intent: "owner_onboarding",
+        pendingAccountChoice: false,
+        text: "Congratulations! Follow these **3 steps** to launch your shop:\n\n• **Step 1 — Pin Your Location:** Go to **Dashboard → My Shops** and pin your exact store location on the map.\n• **Step 2 — Add Products & Services:** Open **Products** or **Services** to upload photos, pricing, and search keywords.\n• **Step 3 — Run Local Ads:** Open **Pro Mode (Ads & Subscription)** to promote your store to nearby buyers.",
+        actions: [
+          { label: "Step 1: My Shops", to: "/dashboard?tab=shop", variant: "primary" },
+          { label: "Step 2: Products", to: "/dashboard?tab=products", variant: "secondary" },
+          { label: "Step 3: Pro Mode & Ads", to: "/dashboard?tab=pro", variant: "secondary" },
+        ],
+        suggestions: ["Where do I set courier delivery sites and charges?", "Where is the 12h Live Support Desk & analytics?"],
+      };
+    }
+    if (containsAny(normalized, ["benefit", "advantage", "difference", "why use"])) {
+      return {
+        intent: "role_benefits",
+        pendingAccountChoice: false,
+        text: "LocalSphere offers tailored tools for every role:\n\n• **Customers:** Verified nearby shops, real Leaflet + 3D City maps, **Buy Now** & Cart checkout, direct seller chat, and bKash/COD orders.\n• **Shop Owners:** Fair exposure rotation, store map pinning, courier links, local ad campaigns, and live sales charts.\n• **Admins:** Central approval queue, 14-day Drift List recovery, live 12h support desk, and layered OTP security.",
+        actions: [
+          { label: "Customer Registration", to: "/register?role=customer", variant: "primary" },
+          { label: "Shop Owner Registration", to: "/register?role=owner", variant: "secondary" },
+        ],
+        suggestions: getStarterQuestionsForRole(role, currentPath, "en"),
+      };
+    }
+    if (containsAny(normalized, ["find me", "gps", "nearby", "map", "discover"])) {
+      return {
+        intent: "nav-find-me-map",
+        pendingAccountChoice: false,
+        text: "To discover nearby businesses:\n• Click **Nearby Map** in the header for the live Leaflet map across Bangladesh.\n• Open **Discover** (`/shops`) and filter by District, Upazila, or Area.\n• Signed-in Customers can click **Find Me** for live GPS proximity results.",
+        actions: [
+          { label: "Open Nearby Map", to: "/shops?view=map", variant: "primary" },
+          { label: "Discover Shops", to: "/shops", variant: "secondary" },
+          { label: "Find Me (GPS)", to: "/find-me", variant: "secondary" },
+        ],
+        suggestions: ["Where can I see the 3D City and active offers?", "Where are my orders, bookings, and cart?"],
+      };
+    }
+    if (containsAny(normalized, ["3d", "city", "metropolis", "diorama", "vehicle", "building"])) {
+      return {
+        intent: "nav-3d-city-vehicles",
+        pendingAccountChoice: false,
+        text: "Explore the interactive 3D world:\n• Spin the **3D Neighborhood Diorama** on Home and click shops or vehicles.\n• Click the blinking **3D CITY** badge to open the full **3D Metropolis** (`/city-3d`) with filter blinking, Night Mode headlights, and clickable buildings.",
+        actions: [
+          { label: "Open 3D City", to: "/city-3d", variant: "primary" },
+          { label: "Home 3D Diorama", to: "/", variant: "secondary" },
+        ],
+        suggestions: ["Where can I find nearby shops and Find Me?", "Where are my orders, bookings, and cart?"],
+      };
+    }
+    if (containsAny(normalized, ["cart", "buy now", "order", "checkout", "bkash", "booking", "invoice", "delivery charge"])) {
+      return {
+        intent: "nav-cart-orders-bkash",
+        pendingAccountChoice: false,
+        text: "Shopping, Orders & Bookings:\n• Open any product page and click **Buy Now** (jumps directly to Delivery Checkout) or **Add to cart**.\n• Track orders & print invoices inside **Dashboard → Orders** (`/orders`) or **Bookings** (`/bookings`).\n• *Note: Only Customer accounts can use Cart & Checkout; Owners and Admins manage listings instead.*",
+        actions: [
+          { label: "View Orders", to: "/orders", variant: "primary" },
+          { label: "Service Bookings", to: "/bookings", variant: "secondary" },
+          { label: "Shopping Cart", to: "/cart", variant: "secondary" },
+        ],
+        suggestions: ["How do I message a seller or contact Admin Support?", "Where do I set courier delivery sites and charges?"],
+      };
+    }
+    if (containsAny(normalized, ["courier", "delivery site", "parcel", "steadfast", "pathao", "redx"])) {
+      return {
+        intent: "nav-courier-delivery",
+        pendingAccountChoice: false,
+        text: "Courier Delivery Portals:\n• **Shop Owners:** Open **Dashboard → Delivery** to jump straight to Bangladesh courier platforms (Steadfast, Pathao, REDX, Paperfly, etc.).\n• **Admins:** Open **Dashboard → Delivery Sites** to add, edit, hide, or remove courier portals.",
+        actions: [
+          { label: "Owner Delivery Tab", to: "/dashboard?tab=delivery", variant: "primary" },
+          { label: "Admin Delivery Sites", to: "/dashboard?tab=delivery-partners", variant: "secondary" },
+        ],
+        suggestions: ["Where are Local Ads (Promote Store) and Pro Mode?"],
+      };
+    }
+    if (containsAny(normalized, ["ad", "ads", "promote", "pro mode", "subscription", "plan", "campaign", "clip"])) {
+      return {
+        intent: "nav-ads-pro",
+        pendingAccountChoice: false,
+        text: "Subscriptions & Local Ads:\n• Open **Dashboard → Pro Mode** to compare **Starter**, **Growth Pro**, and **Business Elite** plans.\n• Switch to the **Run Ads** tab inside Pro Mode to launch local ad campaigns with views, clicks, likes, shares, and payment tracking.\n• Approved ad clips also appear across the live **Clips** showcase.",
+        actions: [
+          { label: "Open Pro Mode & Ads", to: "/dashboard?tab=pro", variant: "primary" },
+          { label: "Watch Clips Feed", to: "/clips", variant: "secondary" },
+        ],
+        suggestions: ["Where are shop/product approvals and bans?"],
+      };
+    }
+    if (containsAny(normalized, ["support", "message", "chat", "admin", "inbox", "help desk"])) {
+      return {
+        intent: "nav-support-chat",
+        pendingAccountChoice: false,
+        text: "Messaging & Admin Help Desk:\n• **Seller Chat:** Click **Message seller / owner** on any shop, product, service, or cart item for instant real-time Inbox chat (with typing & online/offline status).\n• **Admin Support:** Use **Customer Support Live Chat** or **Shop Owner Support Live Chat** in the website footer. Support messages auto-delete **12 hours** after chat starts.",
+        actions: [
+          { label: "Open Inbox", to: "/messages", variant: "primary" },
+          { label: "Admin Support Desk", to: "/dashboard?tab=support-inbox", variant: "secondary" },
+        ],
+        suggestions: ["Where are my orders, bookings, and cart?"],
+      };
+    }
+    if (containsAny(normalized, ["approval", "ban", "drift", "settings", "password", "otp", "security"])) {
+      return {
+        intent: "nav-admin-security",
+        pendingAccountChoice: false,
+        text: "Moderation & Account Security:\n• **Password & OTP:** Go to **Dashboard → Settings / Profile**. Changing your password requires typing an 8+ char password first before requesting a 60s email OTP (2 wrong tries trigger escalating lockouts: 2m → 4m → 8m → 24h).\n• **Admin Moderation:** Admins manage **Approvals**, **Shop Owners**, **Customers**, **Drift List (14d)**, **Admins**, and **Privacy Policy** from the sticky sidebar.",
+        actions: [
+          { label: "Profile & Password Settings", to: "/dashboard?tab=profile", variant: "primary" },
+          { label: "Admin Approvals", to: "/dashboard?tab=approvals", variant: "secondary" },
+        ],
+        suggestions: getStarterQuestionsForRole(role, currentPath, "en").slice(0, 3),
+      };
+    }
+    if (typeof liveSearchFn === "function" && raw.length >= 2 && !containsAny(normalized, ["hello", "hi", "hey", "help", "feature", "button", "where"])) {
+      const liveMatches = await liveSearchFn(raw).catch(() => null);
+      if (liveMatches && (liveMatches.shops?.length || liveMatches.products?.length || liveMatches.services?.length)) {
+        const lines = [];
+        const actions = [];
+        if (liveMatches.products?.length) {
+          lines.push(`• **Products:** ${liveMatches.products.map((p) => p.name).join(", ")}`);
+          actions.push({ label: `View ${liveMatches.products[0].name}`, to: `/products/${liveMatches.products[0]._id}`, variant: "primary" });
+        }
+        if (liveMatches.services?.length) {
+          lines.push(`• **Services:** ${liveMatches.services.map((s) => s.name).join(", ")}`);
+          actions.push({ label: `View ${liveMatches.services[0].name}`, to: `/services/${liveMatches.services[0]._id}`, variant: actions.length ? "secondary" : "primary" });
+        }
+        if (liveMatches.shops?.length) {
+          lines.push(`• **Shops:** ${liveMatches.shops.map((s) => s.name).join(", ")}`);
+          actions.push({ label: `Visit ${liveMatches.shops[0].name}`, to: `/shops/${liveMatches.shops[0].slug || liveMatches.shops[0]._id}`, variant: "secondary" });
+        }
+        actions.push({ label: "See all results", to: `/search?q=${encodeURIComponent(raw)}`, variant: "secondary" });
+        return {
+          intent: "live_catalog_search",
+          pendingAccountChoice: false,
+          text: `Here is what I found for "**${raw}**" on LocalSphere:\n\n${lines.join("\n")}\n\nClick a button below to open it directly.`,
+          actions: actions.slice(0, 4),
+          suggestions: getStarterQuestionsForRole(role, currentPath, "en").slice(0, 2),
+        };
+      }
+    }
+    return {
+      intent: "fallback_guide_en",
+      pendingAccountChoice: false,
+      text: "I am the **LocalSphere AI Assistant**! I can help you **create an account**, **set up your shop**, **locate any button or page**, or search live products, services, and shops (e.g., *Laptop, Pizza, AC Repair, Pharmacy*).",
+      actions: [
+        { label: "Search Catalog", to: `/search?q=${encodeURIComponent(raw.slice(0, 40))}`, variant: "primary" },
+        ...(role === "guest"
+          ? [{ label: "Create Account", to: "/register", variant: "secondary" }]
+          : [{ label: "Open Dashboard", to: "/dashboard", variant: "secondary" }]),
+        { label: "3D City Explorer", to: "/city-3d", variant: "secondary" },
+      ],
+      suggestions: getStarterQuestionsForRole(role, currentPath, "en"),
+    };
+  }
 
   // 1. User selects Customer or Shop Owner right after account creation prompt OR explicitly states it
   const isChoosingCustomer =

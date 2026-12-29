@@ -21,6 +21,7 @@ import api from "../api/client";
 import { useAuth } from "../contexts/AuthContext";
 import { useCart } from "../contexts/CartContext";
 import { useLiveLocation } from "../contexts/LiveLocationContext";
+import { useLanguage } from "../contexts/LanguageContext";
 import BrandLogo from "./BrandLogo";
 import { getImageUrl } from "../utils/imageUrl";
 import toast from "react-hot-toast";
@@ -37,6 +38,7 @@ export default function Navbar() {
   const { user, logout } = useAuth();
   const { itemCount } = useCart();
   const { liveCoords } = useLiveLocation();
+  const { lang, setLang } = useLanguage();
   const [open, setOpen] = useState(false);
   const [dark, setDark] = useState(() => localStorage.getItem("localsphere-theme") === "dark");
   const navigate = useNavigate();
@@ -107,7 +109,38 @@ export default function Navbar() {
           </NavLink>
         ))}
       </nav>
-      <div className="hidden items-center gap-3 sm:flex">
+      <div className="hidden items-center gap-2 sm:flex">
+        <div
+          data-no-i18n="true"
+          role="group"
+          aria-label="Language switcher"
+          className="inline-flex items-center rounded-full border border-forest/15 bg-white/90 p-0.5 text-[11px] font-extrabold shadow-2xs dark:border-white/15 dark:bg-slate-800/90"
+        >
+          <button
+            type="button"
+            data-testid="lang-en-btn"
+            onClick={() => setLang("en")}
+            className={`rounded-full px-2.5 py-1 leading-none transition ${
+              lang === "en"
+                ? "bg-forest text-lime shadow-2xs"
+                : "text-slate-600 hover:text-forest dark:text-slate-300 dark:hover:text-white"
+            }`}
+          >
+            EN
+          </button>
+          <button
+            type="button"
+            data-testid="lang-bn-btn"
+            onClick={() => setLang("bn")}
+            className={`rounded-full px-2.5 py-1 leading-none transition ${
+              lang === "bn"
+                ? "bg-forest text-lime shadow-2xs"
+                : "text-slate-600 hover:text-forest dark:text-slate-300 dark:hover:text-white"
+            }`}
+          >
+            বাং
+          </button>
+        </div>
         <button className="btn btn-ghost btn-circle btn-sm" onClick={() => setDark(!dark)} aria-label={`Switch to ${dark ? "light" : "dark"} mode`}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
         <button className="btn btn-ghost btn-sm gap-2 rounded-full text-slate-600" onClick={() => navigate("/shops?view=map")} title="Explore Nearby Shops on Map"><MapPin size={16} /> Nearby Map</button>
         {user?.role === "customer" && (
@@ -307,8 +340,23 @@ export default function Navbar() {
     </div>
     {open && <div className="border-t border-forest/10 bg-cream px-4 py-3.5 sm:px-5 sm:py-4 md:hidden">
       <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between pb-3 mb-2 border-b border-forest/10">
-          <span className="text-xs font-bold text-forest">Theme Mode</span>
+        <div className="flex items-center justify-between gap-2 pb-3 mb-2 border-b border-forest/10">
+          <div data-no-i18n="true" className="inline-flex items-center rounded-full border border-forest/15 bg-white p-0.5 text-[11px] font-extrabold dark:border-white/15 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setLang("en")}
+              className={`rounded-full px-2.5 py-1 leading-none transition ${lang === "en" ? "bg-forest text-lime" : "text-slate-600 dark:text-slate-300"}`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang("bn")}
+              className={`rounded-full px-2.5 py-1 leading-none transition ${lang === "bn" ? "bg-forest text-lime" : "text-slate-600 dark:text-slate-300"}`}
+            >
+              বাং
+            </button>
+          </div>
           <button
             onClick={() => setDark(!dark)}
             className="btn btn-xs rounded-full border border-forest/20 bg-white gap-1.5 text-forest"

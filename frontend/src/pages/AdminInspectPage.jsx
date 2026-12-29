@@ -1006,7 +1006,7 @@ export default function AdminInspectPage() {
                         className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs"
                       >
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-extrabold text-forest">{adPay.title}</span>
+                          <span data-ad-content="true" data-no-i18n="true" className="font-extrabold text-forest">{adPay.title}</span>
                           <StatusBadge status={adPay.status} />
                           <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${methodStyle.cls}`}>
                             {methodStyle.label}
@@ -1504,7 +1504,7 @@ export default function AdminInspectPage() {
                           <span className="rounded-lg bg-forest px-2 py-0.5 font-mono text-[10px] font-black text-lime">
                             #{serialNo}{idx === 0 ? " Latest" : ""}
                           </span>
-                          <span className="text-sm font-extrabold text-forest">{c.title}</span>
+                          <span data-ad-content="true" data-no-i18n="true" className="text-sm font-extrabold text-forest">{c.title}</span>
                           <StatusBadge status={c.status} />
                           <strong className="ml-auto text-sm font-black text-forest sm:hidden">
                             {formatCurrency(paidAmt)}

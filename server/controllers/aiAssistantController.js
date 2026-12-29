@@ -76,7 +76,8 @@ async function performLiveMarketplaceSearch(rawQuery) {
 export const getAiSession = asyncHandler(async (req, res) => {
   const role = req.user?.role || "guest";
   const currentPath = String(req.query.currentPath || "/").slice(0, 120);
-  const starterQuestions = getStarterQuestionsForRole(role, currentPath);
+  const lang = req.query.lang === "en" ? "en" : "bn";
+  const starterQuestions = getStarterQuestionsForRole(role, currentPath, lang);
   const filter = resolveSessionFilter(req);
 
   let session = null;
@@ -104,9 +105,10 @@ export const getAiSession = asyncHandler(async (req, res) => {
 });
 
 export const sendAiMessage = asyncHandler(async (req, res) => {
+  const lang = req.body.lang === "en" ? "en" : "bn";
   const message = String(req.body.message || "").trim().slice(0, 1000);
   if (!message) {
-    return res.status(400).json({ message: "অনুগ্রহ করে আপনার প্রশ্নটি লিখুন।" });
+    return res.status(400).json({ message: lang === "en" ? "Please enter your question." : "অনুগ্রহ করে আপনার প্রশ্নটি লিখুন।" });
   }
 
   const role = req.user?.role || "guest";
@@ -141,6 +143,7 @@ export const sendAiMessage = asyncHandler(async (req, res) => {
     currentPath,
     pendingAccountChoice: Boolean(session.pendingAccountChoice),
     liveSearchFn: performLiveMarketplaceSearch,
+    lang,
   });
 
   const now = new Date();

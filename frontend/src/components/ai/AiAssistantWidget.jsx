@@ -12,10 +12,12 @@ import {
 import toast from "react-hot-toast";
 import api from "../../api/client";
 import { useAuth } from "../../contexts/AuthContext";
+import { useLanguage } from "../../contexts/LanguageContext";
 import { useSupportChat } from "../support/SupportChatContext";
 
 const AI_GUEST_TOKEN_KEY = "ls_ai_assistant_guest_token";
 const AI_HEAD_POS_KEY = "ls_ai_assistant_head_pos";
+const AI_LANG_KEY = "ls_ai_assistant_lang";
 const HEAD_SIZE_DESKTOP = 58;
 const HEAD_SIZE_MOBILE = 52;
 const EDGE_MARGIN = 12;
@@ -315,19 +317,71 @@ function renderFormattedText(text = "") {
     });
 }
 
+const DEFAULT_STARTERS_EN = {
+  guest: [
+    "I want to create an account",
+    "What benefits do I get as a customer?",
+    "I want to open a shop as a shop owner",
+    "Where can I find buttons and features on this site?",
+  ],
+  customer: [
+    "Where can I find nearby shops and Find Me?",
+    "Where are my orders, bookings, and cart?",
+    "How do I message a seller or contact Admin Support?",
+    "Where can I see the 3D City and active offers?",
+  ],
+  owner: [
+    "I set up my account, what should I do next?",
+    "How do I pin my shop location and add products?",
+    "Where are Local Ads (Promote Store) and Pro Mode?",
+    "Where do I set courier delivery sites and charges?",
+  ],
+  admin: [
+    "Where are shop/product approvals and bans?",
+    "How do I add or remove courier delivery sites?",
+    "Where is the 12h Live Support Desk & analytics?",
+    "Where are the 14d Drift List and admin management?",
+  ],
+};
+
+function getLocalStarters(role, aiLang) {
+  const bank = aiLang === "en" ? DEFAULT_STARTERS_EN : DEFAULT_STARTERS;
+  return bank[role] || bank.guest;
+}
+
 export default function AiAssistantWidget() {
   const { user } = useAuth();
+  const { lang: siteLang } = useLanguage();
   const { isOpen: isSupportOpen } = useSupportChat();
   const location = useLocation();
   const navigate = useNavigate();
 
   const role = user?.role || "guest";
   const [isOpen, setIsOpen] = useState(false);
+  const [aiLang, setAiLangState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(AI_LANG_KEY);
+      return saved === "en" || saved === "bn" ? saved : "";
+    } catch {
+      return "";
+    }
+  });
   const [messages, setMessages] = useState([]);
-  const [starterQuestions, setStarterQuestions] = useState(() => DEFAULT_STARTERS[role] || DEFAULT_STARTERS.guest);
+  const [starterQuestions, setStarterQuestions] = useState(() => getLocalStarters(role, "bn"));
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
   const [loadingSession, setLoadingSession] = useState(false);
+
+  const chooseAiLang = useCallback((nextLang) => {
+    const clean = nextLang === "en" ? "en" : "bn";
+    setAiLangState(clean);
+    setStarterQuestions(getLocalStarters(role, clean));
+    try {
+      localStorage.setItem(AI_LANG_KEY, clean);
+    } catch {
+      // ignore storage error
+    }
+  }, [role]);
 
   const sessionToken = useMemo(() => getOrCreateAiSessionToken(), []);
   const messagesContainerRef = useRef(null);
@@ -525,30 +579,31 @@ export default function AiAssistantWidget() {
 
   const loadAiSession = useCallback(async () => {
     setLoadingSession(true);
+    const activeLang = aiLang || "bn";
     try {
       const { data } = await api.get("/ai-assistant/session", {
-        params: { currentPath: location.pathname, sessionToken },
+        params: { currentPath: location.pathname, sessionToken, lang: activeLang },
         headers: { "x-ai-session": sessionToken },
       });
       if (Array.isArray(data?.starterQuestions) && data.starterQuestions.length > 0) {
         setStarterQuestions(data.starterQuestions);
       } else {
-        setStarterQuestions(DEFAULT_STARTERS[role] || DEFAULT_STARTERS.guest);
+        setStarterQuestions(getLocalStarters(role, activeLang));
       }
       setMessages(Array.isArray(data?.session?.messages) ? data.session.messages : []);
     } catch {
-      setStarterQuestions(DEFAULT_STARTERS[role] || DEFAULT_STARTERS.guest);
+      setStarterQuestions(getLocalStarters(role, activeLang));
     } finally {
       setLoadingSession(false);
     }
-  }, [location.pathname, role, sessionToken]);
+  }, [aiLang, location.pathname, role, sessionToken]);
 
   useEffect(() => {
-    setStarterQuestions(DEFAULT_STARTERS[role] || DEFAULT_STARTERS.guest);
+    setStarterQuestions(getLocalStarters(role, aiLang || "bn"));
     if (isOpen) {
       loadAiSession();
     }
-  }, [isOpen, role, user?._id, user?.id, loadAiSession]);
+  }, [isOpen, role, aiLang, user?._id, user?.id, loadAiSession]);
 
   // Keep scrolling strictly inside the AI messages feed
   useEffect(() => {
@@ -577,6 +632,11 @@ export default function AiAssistantWidget() {
     const targetDelayMs = 2000 + Math.floor(Math.random() * 1001);
     const startMs = Date.now();
 
+    const activeLang = aiLang || (/[\u0980-\u09FF]/.test(clean) ? "bn" : "en");
+    if (!aiLang) {
+      chooseAiLang(activeLang);
+    }
+
     try {
       const { data } = await api.post(
         "/ai-assistant/message",
@@ -584,6 +644,7 @@ export default function AiAssistantWidget() {
           message: clean,
           currentPath: location.pathname,
           sessionToken,
+          lang: activeLang,
         },
         { headers: { "x-ai-session": sessionToken } }
       );
@@ -616,8 +677,8 @@ export default function AiAssistantWidget() {
         headers: { "x-ai-session": sessionToken },
       });
       setMessages([]);
-      setStarterQuestions(DEFAULT_STARTERS[role] || DEFAULT_STARTERS.guest);
-      toast.success("নতুন AI সেশন শুরু হয়েছে");
+      setStarterQuestions(getLocalStarters(role, aiLang || "bn"));
+      toast.success(aiLang === "en" ? "Started a fresh AI session" : "নতুন AI সেশন শুরু হয়েছে");
     } catch {
       setMessages([]);
     }
@@ -720,6 +781,7 @@ export default function AiAssistantWidget() {
             }}
             role="dialog"
             aria-label="LocalSphere AI Assistant"
+            data-no-i18n="true"
             className="fixed z-[64] flex flex-col rounded-3xl border border-forest/15 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.28)] dark:border-slate-700 dark:bg-slate-900"
           >
             {/* Speech-tail caret pointing directly at the floating AI chat head */}
@@ -749,23 +811,41 @@ export default function AiAssistantWidget() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <h3 className="truncate text-sm font-black tracking-tight">
-                        LocalSphere AI Agent
+                        LocalSphere AI
                       </h3>
                       <span className="rounded-full bg-white/15 px-2 py-0.5 text-[9px] font-extrabold uppercase text-lime">
                         {role}
                       </span>
                     </div>
                     <p className="truncate text-[10.5px] text-emerald-100/85">
-                      অ্যাকাউন্ট গাইড, প্রোডাক্ট ও সাইট ন্যাভিগেটর
+                      {(aiLang || siteLang) === "en" ? "Account guide, products & navigator" : "অ্যাকাউন্ট গাইড, প্রোডাক্ট ও ন্যাভিগেটর"}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  <div className="inline-flex items-center rounded-full bg-black/25 p-0.5 text-[9.5px] font-extrabold mr-0.5">
+                    <button
+                      type="button"
+                      data-testid="ai-lang-bn"
+                      onClick={() => chooseAiLang("bn")}
+                      className={`rounded-full px-2 py-0.5 transition ${aiLang === "bn" ? "bg-lime text-forest" : "text-white/75 hover:text-white"}`}
+                    >
+                      বাং
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="ai-lang-en"
+                      onClick={() => chooseAiLang("en")}
+                      className={`rounded-full px-2 py-0.5 transition ${aiLang === "en" ? "bg-lime text-forest" : "text-white/75 hover:text-white"}`}
+                    >
+                      EN
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={handleResetChat}
-                    title="নতুন কথোপকথন শুরু করুন"
+                    title={aiLang === "en" ? "Start new conversation" : "নতুন কথোপকথন শুরু করুন"}
                     className="grid h-8 w-8 place-items-center rounded-full bg-white/10 text-white/85 hover:bg-white/20 hover:text-white transition"
                   >
                     <RotateCcw size={14} />
@@ -773,7 +853,7 @@ export default function AiAssistantWidget() {
                   <button
                     type="button"
                     onClick={() => setIsOpen(false)}
-                    title="মিনিমাইজ করুন"
+                    title={aiLang === "en" ? "Minimize" : "মিনিমাইজ করুন"}
                     aria-label="Minimize AI Assistant"
                     className="grid h-8 w-8 place-items-center rounded-full bg-white/10 text-white/85 hover:bg-white/20 hover:text-white transition"
                   >
@@ -787,18 +867,63 @@ export default function AiAssistantWidget() {
               ref={messagesContainerRef}
               className="flex-1 space-y-3 overflow-y-auto bg-slate-50/80 p-3.5 dark:bg-slate-950/60"
             >
+              {/* First-time Language Selection Question */}
+              {!aiLang && (
+                <div
+                  data-testid="ai-lang-prompt"
+                  className="rounded-2xl border-2 border-emerald-400/70 bg-gradient-to-br from-emerald-50 to-white p-4 shadow-sm dark:border-emerald-600/50 dark:from-slate-900 dark:to-slate-900"
+                >
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-forest dark:text-lime">
+                    <Sparkles size={14} className="text-emerald-700 dark:text-lime" />
+                    <span>ভাষা বেছে নিন / Choose Language</span>
+                  </div>
+                  <p className="mt-1.5 text-[11.5px] leading-relaxed font-semibold text-slate-700 dark:text-slate-200">
+                    আপনি কি <strong>বাংলায়</strong> চ্যাট করতে চান নাকি <strong>English</strong>-এ?
+                    <br />
+                    <span className="text-slate-500 dark:text-slate-400 font-normal">
+                      Would you like to chat in Bangla or English?
+                    </span>
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      data-testid="ai-choose-bn-btn"
+                      onClick={() => chooseAiLang("bn")}
+                      className="btn btn-sm rounded-xl border-0 bg-forest text-lime font-extrabold hover:bg-emerald-800"
+                    >
+                      বাংলায় চ্যাট করুন
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="ai-choose-en-btn"
+                      onClick={() => chooseAiLang("en")}
+                      className="btn btn-sm rounded-xl border border-forest/25 bg-white text-forest font-extrabold hover:bg-forest hover:text-white dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      Chat in English
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Welcome & Starter Pre-Generated Questions */}
+              {aiLang && (
               <div className="rounded-2xl border border-emerald-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-forest dark:text-lime">
                   <Compass size={14} className="text-emerald-700 dark:text-lime" />
-                  <span>স্বাগতম! কীভাবে সাহায্য করতে পারি?</span>
+                  <span>{aiLang === "en" ? "Welcome! How can I help you?" : "স্বাগতম! কীভাবে সাহায্য করতে পারি?"}</span>
                 </div>
                 <p className="mt-1 text-[11px] leading-5 text-slate-600 dark:text-slate-300">
-                  {role === "owner"
-                    ? "আপনার দোকান সেটআপ, ম্যাপ পিন, প্রোডাক্ট/সার্ভিস যোগ বা লোকাল অ্যাডস নিয়ে নিচের যেকোনো প্রশ্ন বেছে নিন।"
-                    : role === "customer"
-                      ? "কাছের দোকান খোঁজা, অর্ডার ট্র্যাকিং বা সাইটের যেকোনো অপশন খুঁজে পেতে নিচে ক্লিক করুন বা লিখুন।"
-                      : "অ্যাকাউন্ট খোলা (কাস্টমার বা শপ ওনার) কিংবা সাইটের কোন অপশন কোথায় আছে তা জানতে নিচের প্রশ্নে ট্যাপ করুন:"}
+                  {aiLang === "en"
+                    ? role === "owner"
+                      ? "Pick a quick question below for shop setup, map pinning, products/services, or local ads."
+                      : role === "customer"
+                        ? "Tap any question below to find nearby shops, track orders, or navigate the site."
+                        : "Ask about opening a Customer or Shop Owner account, or locating any feature on LocalSphere:"
+                    : role === "owner"
+                      ? "আপনার দোকান সেটআপ, ম্যাপ পিন, প্রোডাক্ট/সার্ভিস যোগ বা লোকাল অ্যাডস নিয়ে নিচের যেকোনো প্রশ্ন বেছে নিন।"
+                      : role === "customer"
+                        ? "কাছের দোকান খোঁজা, অর্ডার ট্র্যাকিং বা সাইটের যেকোনো অপশন খুঁজে পেতে নিচে ক্লিক করুন বা লিখুন।"
+                        : "অ্যাকাউন্ট খোলা (কাস্টমার বা শপ ওনার) কিংবা সাইটের কোন অপশন কোথায় আছে তা জানতে নিচের প্রশ্নে ট্যাপ করুন:"}
                 </p>
 
                 {messages.length === 0 && !loadingSession && (
@@ -817,10 +942,11 @@ export default function AiAssistantWidget() {
                   </div>
                 )}
               </div>
+              )}
 
               {loadingSession && messages.length === 0 && (
                 <p className="py-4 text-center text-[11px] text-slate-400">
-                  অ্যাসিস্ট্যান্ট প্রস্তুত হচ্ছে…
+                  {aiLang === "en" ? "Preparing assistant…" : "অ্যাসিস্ট্যান্ট প্রস্তুত হচ্ছে…"}
                 </p>
               )}
 
@@ -869,7 +995,7 @@ export default function AiAssistantWidget() {
                 <div className="flex items-start">
                   <div className="inline-flex items-center gap-2 rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-500 shadow-2xs dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
                     <span className="loading loading-dots loading-xs text-emerald-600" />
-                    <span>উত্তর তৈরি হচ্ছে…</span>
+                    <span>{aiLang === "en" ? "Typing reply…" : "উত্তর তৈরি হচ্ছে…"}</span>
                   </div>
                 </div>
               )}
@@ -901,7 +1027,7 @@ export default function AiAssistantWidget() {
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="যেকোনো প্রশ্ন লিখুন (যেমন: অ্যাকাউন্ট খুলব, বাটন কোথায়?)"
+                placeholder={(aiLang || siteLang) === "en" ? "Ask anything (e.g., create account, where is Cart?)" : "যেকোনো প্রশ্ন লিখুন (যেমন: অ্যাকাউন্ট খুলব, বাটন কোথায়?)"}
                 className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:border-forest focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
               <button

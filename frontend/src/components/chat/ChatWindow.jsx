@@ -302,7 +302,7 @@ export default function ChatWindow({
 
                                 {/* Text Content */}
                                 {message.content && (!hasMedia || message.content !== "📷 Photo") && (
-                                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed font-normal">
+                                  <p data-message-body="true" data-no-i18n="true" className="whitespace-pre-wrap break-words text-sm leading-relaxed font-normal">
                                     {message.content}
                                   </p>
                                 )}

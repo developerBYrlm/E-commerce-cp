@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { BadgeCheck, CalendarDays, ExternalLink, Flag, MapPin, MessageSquare, Navigation, PackageCheck, ShoppingBag, Star, Store, User, Users, Wrench } from "lucide-react";
+import { BadgeCheck, CalendarDays, ExternalLink, Flag, MapPin, MessageSquare, Navigation, PackageCheck, ShoppingBag, Star, Store, User, Users, Wrench, Zap } from "lucide-react";
 import toast from "react-hot-toast";
 import api from "../api/client";
 import { useCollection } from "../hooks/useApi";
@@ -292,7 +292,7 @@ function ItemDetail({ item, kind, user, toggleWishlist, followService }) {
   const [activeImage, setActiveImage] = useState(0);
   const [scheduledAt, setScheduledAt] = useState("");
   const [followersCount, setFollowersCount] = useState(item.followers?.length || 0);
-  const { addItem } = useCart();
+  const { items: cartItems, addItem } = useCart();
   async function act(endpoint, body, message) {
     if (!user) return toast.error("Please sign in to continue");
     try { await api.post(endpoint, body); toast.success(message); }
@@ -445,6 +445,7 @@ function ItemDetail({ item, kind, user, toggleWishlist, followService }) {
                 {(!user || user.role === "customer") && (
                   <>
                     <button
+                      type="button"
                       onClick={() => {
                         if (!user) return toast.error("Please sign in to add products to your cart");
                         addItem(item);
@@ -454,7 +455,27 @@ function ItemDetail({ item, kind, user, toggleWishlist, followService }) {
                     >
                       <ShoppingBag size={17} /> Add to cart
                     </button>
-                    <button onClick={saveProduct} className="btn rounded-xl bg-lime px-5 text-forest">
+                    <button
+                      type="button"
+                      data-testid="buy-now-btn"
+                      disabled={typeof item.stock === "number" && item.stock <= 0}
+                      onClick={() => {
+                        const alreadyInCart = cartItems.some((line) => String(line.product?._id) === String(item._id));
+                        if (!alreadyInCart) {
+                          addItem(item);
+                        }
+                        if (!user) {
+                          toast("Please log in to complete delivery checkout", { icon: "🔒" });
+                          navigate(`/login?redirect=${encodeURIComponent("/cart?focus=delivery")}`);
+                          return;
+                        }
+                        navigate("/cart?focus=delivery");
+                      }}
+                      className="btn rounded-xl border-0 bg-emerald-600 px-6 text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-45"
+                    >
+                      <Zap size={17} /> Buy Now
+                    </button>
+                    <button type="button" onClick={saveProduct} className="btn rounded-xl bg-lime px-5 text-forest">
                       {user?.wishlist?.some((id) => String(id) === String(item._id)) ? "Saved · Remove" : "Save for later"}
                     </button>
                   </>

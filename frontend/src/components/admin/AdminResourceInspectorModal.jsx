@@ -166,7 +166,7 @@ export default function AdminResourceInspectorModal({
                   <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
                     Campaign Details
                   </span>
-                  <p><strong>Title:</strong> {item.title}</p>
+                  <p data-ad-content="true" data-no-i18n="true"><strong>Title:</strong> {item.title}</p>
                   <p><strong>Target:</strong> {item.target}</p>
                   <p>
                     <strong>Target Area:</strong> {item.targetArea || "সকল এলাকা"} ({item.radius || "1 km"})
@@ -210,7 +210,7 @@ export default function AdminResourceInspectorModal({
               {(item.caption || item.captionsText) && (
                 <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-200/70 text-xs space-y-1">
                   <strong className="text-slate-700 block">Ad Caption / Offer Text</strong>
-                  <p className="text-slate-600 whitespace-pre-wrap">{item.caption || item.captionsText}</p>
+                  <p data-ad-content="true" data-no-i18n="true" className="text-slate-600 whitespace-pre-wrap">{item.caption || item.captionsText}</p>
                   {item.hashtags?.length > 0 && (
                     <div className="flex flex-wrap gap-1 pt-1">
                       {item.hashtags.map((h) => (

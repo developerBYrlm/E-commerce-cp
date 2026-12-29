@@ -9,10 +9,19 @@ import { getImageUrl } from "../utils/imageUrl";
 import { Loader } from "./Loader";
 import { formatCurrency } from "../utils/currency";
 
+const NO_FAVICON_HOSTS = new Set([
+  "deliverytiger.com.bd",
+  "www.deliverytiger.com.bd",
+  "bangladeshpost.gov.bd",
+  "www.bangladeshpost.gov.bd",
+]);
+
 function getDomainFavicon(url) {
   try {
     const parsed = new URL(url);
-    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=64`;
+    const host = parsed.hostname.toLowerCase();
+    if (NO_FAVICON_HOSTS.has(host)) return "";
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`;
   } catch {
     return "";
   }

@@ -544,7 +544,7 @@ export default function AdminSupportInbox() {
                             <img src={getImageUrl(m.imageUrl)} alt="" className="max-h-52 w-full object-cover" />
                           </a>
                         )}
-                        {m.text && <p className="whitespace-pre-wrap">{m.text}</p>}
+                        {m.text && <p data-message-body="true" data-no-i18n="true" className="whitespace-pre-wrap">{m.text}</p>}
                       </div>
                     </div>
                   );
