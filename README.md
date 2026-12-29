@@ -171,6 +171,7 @@ Open **`http://localhost:5173`** — Vite automatically proxies `/api` and Socke
 | `PUBLIC_API_URL` | bKash | Public HTTPS API URL for bKash callbacks |
 | `RENDER_EXTERNAL_URL` | Render | Automatically read when deployed on Render |
 | `COOKIE_SECURE` | No | Set `true` behind HTTPS |
+| `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD` | Seed | Initial admin credentials read from `.env` by `server/userseed.js` (never hardcoded) |
 | `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` | No | Matching Google OAuth Web Client ID |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` *(or `SMTP_PASSWORD`)* | No | SMTP mail server credentials for OTP & reset emails |
 | `MAIL_FROM_NAME`, `MAIL_FROM_EMAIL` *(or `SMTP_FROM`)* | No | Sender display name and address |

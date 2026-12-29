@@ -37,9 +37,13 @@ import {
 
 const rootDir = path.resolve(".");
 
-test("userseed defines requested initial admin credentials and AuthPage login permits 6-char passwords", () => {
-  assert.equal(INITIAL_ADMIN_EMAIL, "rlmdev@RLM.com");
-  assert.equal(INITIAL_ADMIN_PASSWORD, "abcd98");
+test("userseed reads initial admin credentials from env with no hardcoded password and AuthPage login permits 6-char passwords", () => {
+  const seedSrc = fs.readFileSync(path.join(rootDir, "server/userseed.js"), "utf8");
+  assert.match(seedSrc, /process\.env\.ADMIN_SEED_EMAIL/);
+  assert.match(seedSrc, /process\.env\.ADMIN_SEED_PASSWORD/);
+  assert.doesNotMatch(seedSrc, /ADMIN_SEED_PASSWORD\s*\|\|\s*["'][^"']+["']/);
+  assert.equal(typeof INITIAL_ADMIN_EMAIL, "string");
+  assert.equal(typeof INITIAL_ADMIN_PASSWORD, "string");
 
   const authPageSrc = fs.readFileSync(path.join(rootDir, "frontend/src/pages/AuthPage.jsx"), "utf8");
   assert.ok(authPageSrc.includes("registerMode || mode === \"reset\""));
